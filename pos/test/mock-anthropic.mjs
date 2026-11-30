@@ -39,13 +39,19 @@ export function startMockAnthropic(port = 8798) {
         if (Array.isArray(j.tools) && j.tools.some(t => t.name === 'record_invoice')) {
           const docs = blocks.filter(b => (b.type === 'document' || b.type === 'image') && b.source && b.source.data).map(b => Buffer.from(b.source.data, 'base64').toString('utf8'));
           const all = docs.join('\n');
+          // a request the API turns down as written: MOCKINVOICE-NOFALLBACK refuses one that asks for fallbacks,
+          // MOCKINVOICE-NOSTREAM any streamed one, MOCKINVOICE-NEVER every form of it (each a 400, as the API answers)
+          const refuse = (msg) => { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: msg } })); };
+          if (/MOCKINVOICE-NEVER/.test(all)) return refuse('mock: this request is not accepted');
+          if (/MOCKINVOICE-NOFALLBACK/.test(all) && j.fallbacks) return refuse('mock: fallbacks is not supported with stream');
+          if (/MOCKINVOICE-NOSTREAM/.test(all) && j.stream) return refuse('mock: streaming is not supported here');
           if (/MOCKINVOICE-FAIL/.test(all)) { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'mock failure' } })); return; }
           // MOCKINVOICE-TEXT: the model answers in words, with no tool call; MOCKINVOICE-CUT<n>{json}: the answer runs
           // out of room n characters into the tool call
           if (/MOCKINVOICE-TEXT/.test(all)) return reply([{ type: 'text', text: 'I am not able to open this file.' }], 'end_turn');
           const cutM = /MOCKINVOICE-CUT(\d+)(\{[\s\S]*\})/.exec(all);
           if (cutM) return reply([{ type: 'tool_use', id: 'toolu_inv', name: 'record_invoice', input: {} }], 'max_tokens', { partial: cutM[2].slice(0, Number(cutM[1])) });
-          const m = /MOCKINVOICE(\{[\s\S]*\})/.exec(all);
+          const m = /MOCKINVOICE(?:-NOFALLBACK|-NOSTREAM)?(\{[\s\S]*\})/.exec(all);
           let input = { readable: false, supplierName: '', invoiceNo: '', invoiceDate: '', vatCharged: false, pricesIncludeVat: false, vatRatePct: 0, lines: [], deliveryCharge: 0, subtotal: 0, vatAmount: 0, total: 0, note: 'This is not an invoice.' };
           if (m) { try { input = { ...input, readable: true, note: '', ...JSON.parse(m[1]) }; } catch {} }
           return reply([{ type: 'tool_use', id: 'toolu_inv', name: 'record_invoice', input }], 'tool_use');
