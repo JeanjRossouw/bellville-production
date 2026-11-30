@@ -2,7 +2,9 @@
 // Factory Manager company they belong to, on one screen, live.
 //
 // It only reads. The shops: pos/{group}/sales and creditNotes (the owner may
-// read them all). The factories: the same login's Factory Manager companies
+// read them all), and the online (Shopify) orders, which come in as sales
+// orders and write no till sale: each counts as a sale on the day it was placed
+// (cancelled ones left out). The factories: the same login's Factory Manager companies
 // (users/<uid>.companies), each one's invoices (credit notes are invoices
 // with a negative total; void ones are left out) and the orders taken. A
 // company whose rules do not let this person see its invoices is shown as
@@ -42,14 +44,14 @@ export function periods(now = new Date()) {
 const firstDay = (ps) => ps.reduce((a, p) => (p.was[0] < a ? p.was[0] : a), ps[0].from);
 
 // what is on screen: events by business, kept up to date by the listeners
-const ov = { key: '', start: '', unsub: [], shopSales: [], shopNotes: [], factories: [], fac: {}, at: 0, ready: { sales: false, notes: false, factories: false } };
+const ov = { key: '', start: '', unsub: [], shopSales: [], shopNotes: [], shopOnline: [], factories: [], fac: {}, at: 0, ready: { sales: false, notes: false, online: false, factories: false } };
 let repaint = () => {};
 let shopsOf = () => ({ entities: [], stores: [] });
 export function setContext(c) { repaint = c.repaint || repaint; shopsOf = c.shops || shopsOf; }
 
 export function stop() {
   while (ov.unsub.length) { try { ov.unsub.pop()(); } catch (e) {} }
-  Object.assign(ov, { key: '', start: '', shopSales: [], shopNotes: [], factories: [], fac: {}, at: 0, ready: { sales: false, notes: false, factories: false } });
+  Object.assign(ov, { key: '', start: '', shopSales: [], shopNotes: [], shopOnline: [], factories: [], fac: {}, at: 0, ready: { sales: false, notes: false, online: false, factories: false } });
 }
 const changed = () => { ov.at = Date.now(); repaint(); };
 
@@ -65,6 +67,8 @@ export function ensure() {
   const startIso = new Date(start + 'T00:00:00').toISOString();
   ov.unsub.push(watch('sales', [['clientCreatedAt', '>=', startIso]], rows => { ov.shopSales = rows; ov.ready.sales = true; changed(); }, () => { ov.ready.sales = true; changed(); }));
   ov.unsub.push(watch('creditNotes', [['clientCreatedAt', '>=', startIso]], rows => { ov.shopNotes = rows; ov.ready.notes = true; changed(); }, () => { ov.ready.notes = true; changed(); }));
+  // sales orders opened since then; the online ones are picked out of them (one field to ask on, so no index to make)
+  ov.unsub.push(watch('specialOrders', [['openedAt', '>=', startIso]], rows => { ov.shopOnline = rows.filter(o => o.source === 'shopify'); ov.ready.online = true; changed(); }, () => { ov.ready.online = true; changed(); }));
   factories(key, start, startIso).catch(() => { ov.ready.factories = true; changed(); });
 }
 
@@ -99,6 +103,11 @@ function events() {
   const out = [];
   for (const s of ov.shopSales) out.push({ biz: 'pos:' + s.entityId, store: s.storeId, where: storeName(s.storeId), day: dayOf(s.clientCreatedAt), at: Date.parse(s.clientCreatedAt) || 0, cents: Number(s.totalCents) || 0, money: true, what: 'Sale ' + (s.docNo || ''), who: s.cashierName || '' });
   for (const n of ov.shopNotes) out.push({ biz: 'pos:' + n.entityId, store: n.storeId, where: storeName(n.storeId), day: dayOf(n.clientCreatedAt), at: Date.parse(n.clientCreatedAt) || 0, cents: -(Number(n.totalCents) || 0), money: true, refund: true, what: 'Refund ' + (n.docNo || ''), who: n.cashierName || '' });
+  for (const o of ov.shopOnline) {
+    if (o.status === 'cancelled') continue;
+    const cs = o.customerSnapshot || {};
+    out.push({ biz: 'pos:' + o.entityId, store: o.storeId, where: storeName(o.storeId), day: dayOf(o.openedAt), at: Date.parse(o.openedAt) || 0, cents: Number(o.totalCents) || 0, money: true, online: true, what: 'Online order ' + ((o.shopify || {}).name || o.docNo || '') + (cs.name ? ' · ' + cs.name : ''), who: '' });
+  }
   for (const c of ov.factories) {
     const f = ov.fac[c.id]; if (!f) continue;
     for (const i of f.invoices) {
@@ -125,7 +134,8 @@ function figures(evs, p) {
     const inside = list.filter(e => e.day >= a && e.day <= b);
     const sales = inside.filter(e => !e.refund);
     const total = inside.reduce((s, e) => s + e.cents, 0);
-    return { total, count: sales.length, avg: sales.length ? Math.round(sales.reduce((s, e) => s + e.cents, 0) / sales.length) : 0 };
+    const online = inside.filter(e => e.online), onlineTotal = online.reduce((s, e) => s + e.cents, 0);
+    return { total, count: sales.length, avg: sales.length ? Math.round(sales.reduce((s, e) => s + e.cents, 0) / sales.length) : 0, online: online.length, onlineTotal };
   };
   const m = evs.filter(e => e.money), o = evs.filter(e => !e.money);
   return { now: sum(p.from, p.to, m), was: sum(p.was[0], p.was[1], m), orders: sum(p.from, p.to, o), ordersWas: sum(p.was[0], p.was[1], o) };
@@ -145,6 +155,7 @@ function periodBoxes(evs, ps, { noun = ['sale', 'sales'], orders = false } = {})
     return `<div class="ov-period" data-period="${p.key}"><div class="ov-plabel">${esc(p.label)}</div>
       <div class="ov-big">${esc(money(f.now.total))} ${chip(f.now.total, f.was.total)}</div>
       <div class="muted">${esc(plural(f.now.count, noun[0], noun[1]))}${f.now.count ? ' · average ' + esc(money(f.now.avg)) : ''}</div>
+      ${f.now.online ? `<div class="ov-split">Till <strong>${esc(money(f.now.total - f.now.onlineTotal))}</strong> · Online <strong>${esc(money(f.now.onlineTotal))}</strong> (${esc(plural(f.now.online, 'order', 'orders'))})</div>` : ''}
       <div class="muted ov-was">${esc(p.against)}: ${esc(money(f.was.total))}</div>
       ${orders ? `<div class="ov-orders">Orders taken: <strong>${esc(money(f.orders.total))}</strong> · ${esc(plural(f.orders.count, 'order', 'orders'))} ${chip(f.orders.total, f.ordersWas.total)}</div>` : ''}</div>`;
   }).join('')}</div>`;
@@ -155,7 +166,7 @@ export function overviewHtml() {
   if (!u || u.role !== 'owner') return empty('For the owner', 'All businesses shows every company’s sales together: it is for the owner.');
   ensure();
   const ps = periods();
-  const loading = !ov.ready.sales || !ov.ready.notes || !ov.ready.factories;
+  const loading = !ov.ready.sales || !ov.ready.notes || !ov.ready.online || !ov.ready.factories;
   const evs = events();
   const { entities, stores } = shopsOf();
   const shops = entities.filter(e => e.active !== false || evs.some(x => x.biz === 'pos:' + e.id)).sort((a, b) => String(a.tradingName || a.legalName).localeCompare(String(b.tradingName || b.legalName)));

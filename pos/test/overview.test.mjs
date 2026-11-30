@@ -126,6 +126,22 @@ await sale('s6', 'BF', 'BF-BELL', 10000, new Date().toISOString(), 'Thandi');
 await p.waitForFunction(() => /R 850\.00/.test((document.querySelector('[data-biz="pos:BF"] [data-period=today]') || {}).innerText || ''), null, { timeout: 15000 }).catch(() => {});
 R.bf2 = await box(p, 'pos:BF'); R.feed2 = await txt(p, '.ov-feed tbody tr:first-child');
 check('live: Bellville Furniture now R 850 over 3 sales, the sale on top of the feed', /R 850\.00/.test(R.bf2) && /3 sales/.test(R.bf2) && /Sale BF-s6/.test(R.feed2), [R.bf2, R.feed2]);
+
+// ---- online (Shopify) orders count as sales on the day they were placed: one today at ReptiCube (R 2 500), one of last
+// week's same day (R 1 000); a cancelled one and a sales order opened at the till do not count
+const so = (id, e, st, cents, when, o = {}) => put('pos/retail/specialOrders/' + id, { docNo: e + '-SO-' + id, source: 'shopify', shopify: { name: '#' + id }, status: 'depositPaid', totalCents: cents, openedAt: when, customerSnapshot: { name: 'Gerrit van Velze' }, ...o, ...srv(e, st) });
+await so('3001', 'RC', 'RC-1', 250000, new Date().toISOString());
+await so('2990', 'RC', 'RC-1', 100000, at(7, 12).toISOString());
+await so('3002', 'RC', 'RC-1', 77700, new Date().toISOString(), { status: 'cancelled' });
+await so('till1', 'RC', 'RC-1', 55500, new Date().toISOString(), { source: '' });
+await p.waitForFunction(() => /R 2,620\.00/.test((document.querySelector('[data-biz="pos:RC"] [data-period=today]') || {}).innerText || ''), null, { timeout: 15000 }).catch(() => {});
+R.rcOnline = await box(p, 'pos:RC'); R.feedOnline = await txt(p, '.ov-feed tbody tr:first-child');
+check('ReptiCube today with the online order in: R 120 at the till + R 2 500 online = R 2 620 over 2 sales, against last week’s online R 1 000; the cancelled one and the till’s own sales order left out', /R 2,620\.00 ▲ 162%/.test(R.rcOnline) && /2 sales · average R 1,310\.00/.test(R.rcOnline) && /Till R 120\.00 · Online R 2,500\.00 \(1 order\)/.test(R.rcOnline) && /last \w+day: R 1,000\.00/.test(R.rcOnline), R.rcOnline);
+check('the online order is on top of the feed, named with its Shopify number and customer', /ReptiCube/.test(R.feedOnline) && /Online order #3001 · Gerrit van Velze/.test(R.feedOnline) && /R 2,500\.00/.test(R.feedOnline), R.feedOnline);
+R.allOnline = await box(p, 'all');
+check('everything together has it too: R 9 470 + R 2 500 = R 11 970, with the till and online parts shown', /R 11,970\.00/.test(R.allOnline) && /Online R 2,500\.00 \(1 order\)/.test(R.allOnline), R.allOnline);
+R.bfNoOnline = await box(p, 'pos:BF');
+check('a business with no online orders shows no till/online line', !/Online R/.test(R.bfNoOnline), R.bfNoOnline);
 await p.screenshot({ path: S + '/shots/overview.png', fullPage: true });
 
 // ---- on a phone
