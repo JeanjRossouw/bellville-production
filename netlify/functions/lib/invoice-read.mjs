@@ -103,21 +103,37 @@ export async function readInvoiceFiles(files) {
     : { type: 'image', source: { type: 'base64', media_type: f.type, data: f.data } });
   content.push({ type: 'text', text: 'Record this supplier invoice by calling record_invoice.' + (files.length > 1 ? ' The ' + files.length + ' files are the pages of one invoice, in order.' : '') });
   const client = new Anthropic();
-  const stream = client.beta.messages.stream({
-    model: 'claude-opus-5-5',
-    max_tokens: MAX_TOKENS(),
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'medium' },
-    system: SYSTEM, tools: [TOOL], messages: [{ role: 'user', content }]
-  });
-  let buf = '';
-  stream.on('inputJson', (delta) => { buf += delta; });
-  const response = await stream.finalMessage();
+  // The request as it is meant to go first, then plainer forms of it. If the API turns the request itself down (a
+  // 400: an option it does not take together with another, or with this model), the next form is tried, so one
+  // refused option does not stop every invoice. Each try's outcome is kept in `tries` for the read's record.
+  const base = { model: 'claude-opus-5-5', system: SYSTEM, messages: [{ role: 'user', content }] };
+  const { strict, ...plainTool } = TOOL;
+  const plans = [
+    { name: 'stream, fallback', beta: true, stream: true, body: { ...base, max_tokens: MAX_TOKENS(), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'medium' }, tools: [TOOL] } },
+    { name: 'stream', beta: false, stream: true, body: { ...base, max_tokens: MAX_TOKENS(), tools: [plainTool] } },
+    { name: 'plain', beta: false, stream: false, body: { ...base, max_tokens: Math.min(MAX_TOKENS(), 16000), tools: [plainTool] } }
+  ];
+  const requestRefused = (e) => e instanceof Anthropic.APIError ? [400, 404, 413, 422].includes(e.status) : !(e instanceof Anthropic.APIConnectionError);   // a request the API will not take as written (or the SDK will not send)
+  const tries = [];
+  let response = null, buf = '';
+  for (const [n, plan] of plans.entries()) {
+    try {
+      buf = '';
+      const api = plan.beta ? client.beta.messages : client.messages;
+      if (plan.stream) { const st = api.stream(plan.body); st.on('inputJson', (delta) => { buf += delta; }); response = await st.finalMessage(); }
+      else response = await api.create(plan.body);
+      tries.push({ plan: plan.name, ok: true });
+      break;
+    } catch (e) {
+      tries.push({ plan: plan.name, ok: false, status: (e && e.status) || 0, error: clean((e && e.message) || String(e), 300) });
+      console.error('invoice read: the request was refused as "' + plan.name + '"', (e && e.status) || '', e && e.message);
+      if (n === plans.length - 1 || !requestRefused(e)) { e.tries = tries; throw e; }
+    }
+  }
   const use = (response.content || []).find(x => x.type === 'tool_use' && x.name === 'record_invoice');
   const text = (response.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
   const cut = response.stop_reason === 'max_tokens';
-  const diag = { stopReason: response.stop_reason || '', model: response.model || '', inputTokens: (response.usage || {}).input_tokens || 0, outputTokens: (response.usage || {}).output_tokens || 0, toolUsed: !!use, cut, text: clean(text, 300) };
+  const diag = { stopReason: response.stop_reason || '', model: response.model || '', inputTokens: (response.usage || {}).input_tokens || 0, outputTokens: (response.usage || {}).output_tokens || 0, toolUsed: !!use, cut, text: clean(text, 300), tries };
   const done = (raw, note) => { const r = normalise(raw); if (note && !r.note) r.note = note; diag.lines = r.lines.length; return { result: r, diag }; };
   if (response.stop_reason === 'refusal') return done({ readable: false, lines: [] }, 'The reader would not read this file.');
   if (use) {
@@ -136,11 +152,13 @@ export async function readInvoiceFiles(files) {
   return done({ readable: false, lines: [] }, cut ? 'The invoice is too long to read in one go: drop it a few pages at a time.' : 'The reader answered without the invoice\'s details' + (text ? ': ' + clean(text, 160) : '.'));
 }
 
+// what the person is told when the read fails; the API's own words are added at the end, so a screenshot says what went wrong
+const detail = (e) => { const m = clean(String((e && e.message) || '').replace(/\s+/g, ' '), 220); return m ? ' [' + ((e && e.status) ? e.status + ': ' : '') + m + ']' : (e && e.status ? ' [' + e.status + ']' : ''); };
 const errorText = (e) => e instanceof Anthropic.RateLimitError ? 'The invoice reader is busy. Try again in a minute.'
   : e instanceof Anthropic.AuthenticationError ? 'The invoice reader\'s key is not valid: the owner must check ANTHROPIC_API_KEY on Netlify.'
   : e instanceof Anthropic.APIConnectionError ? 'The invoice reader could not be reached. Try again.'
-  : e instanceof Anthropic.APIError ? 'The invoice could not be read just now (' + (e.status || 'error') + '). Try again, or use a clearer photo or a smaller PDF.'
-  : 'The invoice could not be read: ' + String((e && e.message) || e).slice(0, 160);
+  : e instanceof Anthropic.APIError ? 'The invoice could not be read just now. Try again; if it keeps failing, send this message to whoever looks after the till.' + detail(e)
+  : 'The invoice could not be read.' + detail(e);
 
 // one waiting read carried out: claimed (so it runs once), its chunks joined back into the files, read, the result
 // kept and the chunks deleted. `key` is the secret the read was queued with; `claim` false when the caller already claimed it.
@@ -162,7 +180,7 @@ export async function runRead(readId, key) {
     out = { status: 'done', result, diag, finishedAt: nowIso(), error: '' };
   } catch (e) {
     console.error('invoice read', readId, (e && e.status) || '', e && e.message);
-    out = { status: 'failed', error: errorText(e), finishedAt: nowIso() };
+    out = { status: 'failed', error: errorText(e), finishedAt: nowIso(), diag: { tries: (e && e.tries) || [], status: (e && e.status) || 0, error: clean((e && e.message) || String(e), 400) } };
   }
   await patchDoc('invoiceReads', readId, out);
   if (ids.length) await commit(ids.map(id => ({ delete: true, coll: 'invoiceReadChunks', id }))).catch(e => console.error('invoice chunks not deleted', e.message));

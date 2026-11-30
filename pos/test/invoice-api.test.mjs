@@ -92,11 +92,24 @@ check('an answer in words instead of the record: not read, and the reason is pas
 R.empty = await done([file('MOCKINVOICE' + JSON.stringify({ ...INV, lines: [] }))]);
 check('an invoice with no item lines: said so', R.empty.result.readable === false && /no item lines/.test(R.empty.result.note), R.empty.result);
 
+// ---- the API turning the request down as written: the plainer forms are tried, so the invoice is still read
+const one = { ...INV, lines: [{ code: 'A', description: 'Thing', qty: 1, unitPrice: 80, lineTotal: 80 }] };
+const lastRead = async () => (await listColl('invoiceReads')).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+R.noFb = await done([file('MOCKINVOICE-NOFALLBACK' + JSON.stringify(one))]);
+const noFbRec = await lastRead();
+check('refused with fallbacks: read on the second try, streamed without them', R.noFb.status === 'done' && R.noFb.result.readable && R.noFb.result.lines.length === 1 && noFbRec.diag.tries.length === 2 && noFbRec.diag.tries[0].ok === false && noFbRec.diag.tries[0].status === 400 && /fallbacks is not supported/.test(noFbRec.diag.tries[0].error) && noFbRec.diag.tries[1].ok === true && mock.last().body.stream === true && !('fallbacks' in mock.last().body) && !('betas' in mock.last().body) && !('strict' in mock.last().body.tools[0]), noFbRec.diag);
+R.noStream = await done([file('MOCKINVOICE-NOSTREAM' + JSON.stringify(one))]);
+const noStRec = await lastRead();
+check('refused when streamed: read on the third try, not streamed', R.noStream.status === 'done' && R.noStream.result.readable && noStRec.diag.tries.map(t => t.ok).join() === 'false,false,true' && !mock.last().body.stream && mock.last().body.max_tokens <= 16000, noStRec.diag);
+R.never = await done([file('MOCKINVOICE-NEVER')]);
+const neverRec = await lastRead();
+check('refused every way: a failed read whose message carries the API’s own words, and the three tries on record', R.never.status === 'failed' && /could not be read just now/.test(R.never.error) && /\[400: .*this request is not accepted/.test(R.never.error) && neverRec.diag.tries.length === 3 && neverRec.diag.status === 400, [R.never.error, neverRec.diag]);
+
 // ---- not an invoice; the reader failing; the daily limit
 R.not = await done([file('a holiday photo', 'beach.jpg', 'image/jpeg')]);
 check('not an invoice: said so, no lines', R.not.status === 'done' && R.not.result.readable === false && R.not.result.lines.length === 0 && /not an invoice/i.test(R.not.result.note), R.not);
 R.fail = await done([file('MOCKINVOICE-FAIL')]);
-check('the reader failing: a failed read with words for the person, the file gone', R.fail.ok && R.fail.status === 'failed' && R.fail.result === null && /could not be read just now/.test(R.fail.error) && (await listColl('invoiceReadChunks')).length === 0, R.fail);
+check('the reader failing (a 500 is not tried again in another form): a failed read with words for the person, the file gone', R.fail.ok && R.fail.status === 'failed' && R.fail.result === null && /could not be read just now/.test(R.fail.error) && /\[500/.test(R.fail.error) && (await listColl('invoiceReadChunks')).length === 0, R.fail);
 await put('pos/retail/invoiceReadUse/' + sup.localId, { day: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' }), count: 40, name: 'Sam', ...srv('BF', 'BF-BELL') });
 R.limit = await call('pos-invoice', { action: 'start', files: [file('MOCKINVOICE' + JSON.stringify(INV))], ...bell }); check('the day’s limit: refused politely', R.limit.status === 429 && /40/.test(R.limit.error), R.limit);
 
