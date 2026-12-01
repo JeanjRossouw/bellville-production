@@ -41,6 +41,7 @@
 // Env: FACTORY_SERVICE_ACCOUNT, POS_GROUP_ID (optional).
 import { json, Reject, clean, randomId, nowIso, getDoc, query, patchDoc, createDoc, serverStamp, bodyOf, audit, requireMember, inEntity, withGroup, rank } from './lib/pos.mjs';
 import { factoryCfg, listCompanies, companyNamed, noteHandover, onlyOf } from './lib/factory-link.mjs';
+import { PORTALS, isPortal, portalChoices, ensurePortalCompany, pokePortal } from './lib/portal-link.mjs';
 import { completeOnline } from './lib/shopify-import.mjs';
 import { ensureTrack, trackUrl } from './lib/track.mjs';
 import { completeDelivery, newDriverLink, driverUrl, signatureOk } from './lib/delivery.mjs';
@@ -547,14 +548,17 @@ export const actions = {
     const entityId = clean(b.entityId, 20);
     if (u.role !== 'owner') throw new Reject(403, 'This is for the owner.');
     const settings = (await getDoc('settings', entityId)) || {};
-    return { ok: true, companies: await listCompanies(), linked: factoryCfg(settings) };
+    // the factory companies, and the Production Manager's portals (a portal is a relay company, made when first linked)
+    const companies = [...portalChoices(), ...(await listCompanies()).filter(c => !isPortal(c.id))];
+    const linked = factoryCfg(settings);
+    return { ok: true, companies, linked: linked && linked.portal ? { ...linked, supplier: PORTALS[linked.companyId].supplier } : linked };
   },
   async factoryLink(event, b) {
     const { uid, user: u } = await requireMember(event);
     const entityId = clean(b.entityId, 20);
     if (u.role !== 'owner' || !inEntity(u, entityId)) throw new Reject(403, 'This is for the owner.');
     const companyId = clean(b.companyId, 60);
-    const name = companyId ? await companyNamed(companyId) : '';
+    const name = !companyId ? '' : isPortal(companyId) ? await ensurePortalCompany(companyId) : await companyNamed(companyId);
     if (companyId && !name) throw new Reject(404, 'No such factory company.');
     // which lines go: every line, or only those in the chosen categories or named with the chosen words (b.only); a link
     // saved without saying keeps what was chosen before for the same company
@@ -563,7 +567,9 @@ export const actions = {
     const factory = companyId ? { companyId, companyName: name, linkedAt: nowIso(), linkedBy: u.name, ...(only ? { only } : {}) } : {};
     await patchDoc('settings', entityId, { factory });
     await audit({ action: companyId ? 'factory.link' : 'factory.unlink', docType: 'settings', docId: entityId, docNo: '', actorUid: uid, actorName: u.name, details: { companyId, name, only: only || 'every line' }, entityId, storeId: '', deviceId: 'web' });
-    return { ok: true, linked: companyId ? { companyId, companyName: name, only } : null };
+    // a portal: the feed is asked to run now, so the portal's supplier is in the Production Manager before the first order
+    const fed = companyId && isPortal(companyId) ? await pokePortal() : null;
+    return { ok: true, linked: companyId ? { companyId, companyName: name, only, ...(isPortal(companyId) ? { portal: true, supplier: PORTALS[companyId].supplier, reached: !!fed } : {}) } : null };
   },
   // send the order to the factory: only ever on request, never by itself
   async factorySend(event, b) {
@@ -573,13 +579,14 @@ export const actions = {
     if (!['depositPaid', 'inProduction', 'ready'].includes(so.status)) throw new Reject(409, `Order ${so.docNo} is ${so.status}: the factory gets it once the deposit is paid.`);
     const order = await pushToFactory(ctx, so);
     if (order.factory && order.factory.error) throw new Reject(502, order.factory.error);
-    return { ok: true, order };
+    return { ok: true, order, ...(await onPortal(order)) };
   },
   // what the factory says now, and the order moved along if it has
   async factorySync(event, b) {
     const ctx = await whoAndWhere(event, b, { noShift: true });
     const so = await loadOrder(ctx, b.orderId);
     if (!so.factory || !so.factory.orders || !so.factory.orders.length) throw new Reject(409, `Order ${so.docNo} has not been sent to the factory.`);
+    if (isPortal(so.factory.companyId)) await pokePortal({ full: true });    // what the portal says now, first
     const order = await syncFromFactory(so);
     return { ok: true, order };
   }
@@ -588,6 +595,8 @@ export const actions = {
 // ---- the factory (lib/factory-bridge.mjs): the order written into the linked company when someone sends it, its status read back
 const FORWARD_SPECIAL = { depositPaid: ['inProduction', 'ready'], inProduction: ['ready'] };
 const pushToFactory = (ctx, so) => pushBridge(ctx, 'specialOrders', so, 'custom');
+// sent to a Production Manager portal: the feed asked to carry it there now; `now` false when it could not be reached (the schedule carries it within five minutes)
+const onPortal = async (order) => order.factory && isPortal(order.factory.companyId) ? { portal: { supplier: PORTALS[order.factory.companyId].supplier, now: !!(await pokePortal()) } } : {};
 const syncFromFactory = (so) => syncBridge('specialOrders', so, FORWARD_SPECIAL);
 
 // a status step: only forward, only inProduction or ready from here (delivery and cancellation have their own actions)

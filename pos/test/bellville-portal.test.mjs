@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APP, AUTH, STORE } from './pm-standin.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const R = {}, fails = [], errs = [];
 const check = (n, c, x) => { if (!c) fails.push(n + (x !== undefined ? ' — ' + JSON.stringify(x).slice(0, 400) : '')); };
@@ -19,31 +20,7 @@ if (!(await fetch('http://localhost:8788/index.html').then(r => r.ok).catch(() =
   for (let i = 0; i < 30; i++) { await new Promise(r => setTimeout(r, 300)); if (await fetch('http://localhost:8788/index.html').then(r => r.ok).catch(() => false)) break; }
 }
 
-// ---- the Firebase stand-in: one shared store on window.__fb, seeded per page
-const APP = `export function initializeApp(cfg, name) { return { name: name || '[DEFAULT]' }; }
-export function deleteApp() { return Promise.resolve(); }`;
-const AUTH = `const fb = () => window.__fb;
-const notify = () => fb().listeners.forEach(cb => setTimeout(() => cb(fb().current), 0));
-export function getAuth(app) { return { app: app || { name: '[DEFAULT]' } }; }
-const main = (a) => !a || !a.app || a.app.name === '[DEFAULT]';
-export async function signInWithEmailAndPassword(a, email, pw) { const u = fb().users[email]; if (!u || u.password !== pw) throw Object.assign(new Error('bad'), { code: 'auth/invalid-credential' }); if (main(a)) { fb().current = { uid: u.uid, email }; notify(); } return { user: { uid: u.uid, email } }; }
-export async function createUserWithEmailAndPassword(a, email, pw) { if (fb().users[email]) throw Object.assign(new Error('in use'), { code: 'auth/email-already-in-use' }); const uid = 'u' + Object.keys(fb().users).length + Date.now().toString(36); fb().users[email] = { uid, password: pw }; if (main(a)) { fb().current = { uid, email }; notify(); } return { user: { uid, email } }; }
-export async function signOut(a) { if (main(a)) { fb().current = null; notify(); } }
-export function onAuthStateChanged(a, cb) { fb().listeners.push(cb); setTimeout(() => cb(fb().current), 0); return () => {}; }
-export async function signInAnonymously() { throw new Error('no anonymous sign-in here'); }`;
-const STORE = `const fb = () => window.__fb;
-const clone = (x) => x == null ? x : JSON.parse(JSON.stringify(x));
-const snap = (path) => ({ exists: () => fb().docs[path] != null, data: () => clone(fb().docs[path]), id: path.split('/').pop(), metadata: { fromCache: false, hasPendingWrites: false } });
-export function getFirestore(app) { return { app: app || { name: '[DEFAULT]' } }; }
-export function doc(db, coll, id) { return { path: coll + '/' + id }; }
-export function collection(db, coll) { return { path: coll }; }
-export async function setDoc(ref, data, opts) { fb().docs[ref.path] = opts && opts.merge ? { ...(fb().docs[ref.path] || {}), ...clone(data) } : clone(data); fb().writes.push(ref.path); (fb().subs[ref.path] || []).forEach(cb => setTimeout(() => cb(snap(ref.path)), 0)); }
-export async function getDoc(ref) { return snap(ref.path); }
-export async function deleteDoc(ref) { delete fb().docs[ref.path]; }
-const qsnap = (coll) => { const docs = Object.keys(fb().docs).filter(k => k.startsWith(coll + '/') && k.split('/').length === 2).map(k => snap(k)); return { docs, size: docs.length, empty: !docs.length, forEach: (f) => docs.forEach(f), docChanges: () => [], metadata: { fromCache: false, hasPendingWrites: false } }; };
-export function onSnapshot(ref, cb) { const isColl = !ref.path.includes('/'); (fb().subs[ref.path] = fb().subs[ref.path] || []).push(isColl ? (() => cb(qsnap(ref.path))) : cb); setTimeout(() => cb(isColl ? qsnap(ref.path) : snap(ref.path)), 0); return () => {}; }
-export async function enableIndexedDbPersistence() {}`;
-
+// ---- the Firebase stand-in: one shared store on window.__fb, seeded per page (pm-standin.mjs)
 const order = (id, invoice, builder, o = {}) => ({ id, invoice, customer: 'Client ' + invoice, product: '3 Seater ' + invoice, fabric: 'Moldova', qty: 1, orderDate: '2026-11-01', paidDate: '2026-11-01', dueDate: '2026-11-29', status: 'pending', builder, ...o });
 const production = () => JSON.stringify({
   bellville: {

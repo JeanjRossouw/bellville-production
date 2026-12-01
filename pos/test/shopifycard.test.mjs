@@ -109,6 +109,12 @@ check('saved: the Shop category and the two words', /Only what the factory makes
 R.card = await p.locator('#se-factory').innerText();
 check('the card says it back, with the choice kept', /Only the categories Shop and items named Enclosure, Vivarium go to the factory/.test(R.card) && (await p.inputValue('#fa-what')) === 'only' && (await p.isChecked('[data-facat="Shop"]')) && (await p.inputValue('#fa-words')) === 'Enclosure, Vivarium', R.card);
 if (process.env.SHOT_DIR) await p.locator('#se-factory').screenshot({ path: process.env.SHOT_DIR + '/factory-only.png' });
+// a portal in the Production Manager is offered in the same list; linked, the card says where the orders show
+check('the Production Manager portal is offered', (await p.locator('#fa-co option[value="pm-repticube"]').innerText()) === 'Production Manager: ReptiCube portal');
+await p.selectOption('#fa-co', 'pm-repticube'); await p.click('[data-act=fa-link]'); R.portal = await toastLike(/Production Manager: ReptiCube portal/); await p.waitForTimeout(1500);
+R.pcard = await p.locator('#se-factory').innerText();
+check('linked to the portal: the card says where the orders show and how the factory gets its login', /Only what the factory makes goes to Production Manager: ReptiCube portal/.test(R.portal) && !/did not answer/.test(R.portal) && /Linked to Production Manager: ReptiCube portal/.test(R.pcard) && /staff portal under 🏭 ReptiCube Factory/.test(R.pcard) && /Make login/.test(R.pcard) && (await p.inputValue('#fa-co')) === 'pm-repticube', [R.portal, R.pcard]);
+if (process.env.SHOT_DIR) await p.locator('#se-factory').screenshot({ path: process.env.SHOT_DIR + '/factory-portal.png' });
 console.log(JSON.stringify({ fails, errs, ...R }, null, 1));
 await b.close(); await mock.close();
 process.exit(fails.length || errs.length ? 1 : 0);

@@ -10,6 +10,7 @@
 // (by full path, service account) are used here as they are.
 import { getDoc, patchDoc, createDoc, query, listDocs, nextNumber } from './factory-firestore.mjs';
 import { groupId, DEFAULT_GROUP } from './pos.mjs';
+import { isPortal } from './portal-link.mjs';
 
 export const STORE_GROUP = 'POS stores';
 const now = () => new Date().toISOString();
@@ -31,7 +32,7 @@ export function lineForFactory(only, line, product) {
   const text = [line && line.name, line && line.sku, product && product.name, product && product.sku].map(low).join(' | ');
   return only.words.some(w => text.includes(low(w)));
 }
-export const factoryCfg = (settings) => { const f = (settings && settings.factory) || {}; return f.companyId ? { companyId: String(f.companyId), companyName: String(f.companyName || ''), only: onlyOf(f) } : null; };
+export const factoryCfg = (settings) => { const f = (settings && settings.factory) || {}; return f.companyId ? { companyId: String(f.companyId), companyName: String(f.companyName || ''), only: onlyOf(f), portal: isPortal(f.companyId) } : null; };
 
 // the factory companies the owner may link to
 export async function listCompanies() {
@@ -145,9 +146,9 @@ export async function cancelOrders(cid, orders, reason, byName) {
   }
   return done;
 }
-// a note on the factory orders when the store hands the goods over
+// a note on the factory orders when the store hands the goods over, and when (a portal's order then leaves the portal)
 export async function noteHandover(cid, orders, what) {
   const t = now();
-  for (const o of orders || []) { const path = `companies/${cid}/orders/${o.id}`; const d = await getDoc(path); if (d) await patchDoc(path, { events: [...(d.events || []), { at: t, by: 'POS', what }].slice(-100), updatedAt: t, updatedBy: 'POS' }).catch(() => {}); }
+  for (const o of orders || []) { const path = `companies/${cid}/orders/${o.id}`; const d = await getDoc(path); if (d) await patchDoc(path, { events: [...(d.events || []), { at: t, by: 'POS', what }].slice(-100), handedOverAt: d.handedOverAt || t, updatedAt: t, updatedBy: 'POS' }).catch(() => {}); }
 }
 export { query as factoryQuery };

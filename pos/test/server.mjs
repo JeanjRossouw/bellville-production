@@ -8,6 +8,8 @@ process.env.POS_STANDING_CACHE_MS = '0';      // a business's standing is read f
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
 // the factory's helpers read the project id from the key; on the emulator no key is used
 process.env.FACTORY_SERVICE_ACCOUNT = process.env.FACTORY_SERVICE_ACCOUNT || JSON.stringify({ project_id: 'factory-manager-ece82', client_email: 'emulator@test', private_key: '' });
+process.env.FIREBASE_SERVICE_ACCOUNT = process.env.FIREBASE_SERVICE_ACCOUNT || JSON.stringify({ project_id: 'pm-test', client_email: 'emulator@test', private_key: '' });   // the Production Manager's database (the portal feed), in the same emulator
+process.env.PORTAL_FULL_MS = '0';   // the portal feed's "check the way back now" is not held back in the tests
 process.env.SHOPIFY_API_BASE = process.env.SHOPIFY_API_BASE || 'http://127.0.0.1:8799';
 process.env.ANTHROPIC_API_KEY = 'test-key';                      // the tests' mock Anthropic (pos/test/mock-anthropic.mjs), never the real API
 process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:8798';

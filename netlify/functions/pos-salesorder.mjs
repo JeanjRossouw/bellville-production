@@ -13,6 +13,7 @@ import { json, Reject, clean, nowIso, getDoc, patchDoc, bodyOf, audit, withGroup
 import { whoAndWhere, approved } from './lib/sale.mjs';
 import { pushToFactory, syncFromFactory, histOf } from './lib/factory-bridge.mjs';
 import { noteHandover } from './lib/factory-link.mjs';
+import { PORTALS, isPortal, pokePortal } from './lib/portal-link.mjs';
 import { salesOrderText, SALES_NEXT, SALES_STATUSES } from '../../pos/js/special-terms.js';
 
 export const FORWARD_SALES = { open: ['inProduction', 'ready'], inProduction: ['ready'] };
@@ -29,6 +30,7 @@ const actions = {
     const ctx = await whoAndWhere(event, b, { noShift: true });
     const so = await loadOrder(ctx, b.saleId);
     if (!so.factory || !so.factory.orders || !so.factory.orders.length) throw new Reject(409, `Sales order ${so.docNo} has not been sent to the factory.`);
+    if (isPortal(so.factory.companyId)) await pokePortal({ full: true });    // what the portal says now, first
     return { ok: true, order: await syncFromFactory('salesOrders', so, FORWARD_SALES) };
   },
   async factorySend(event, b) {
@@ -38,7 +40,8 @@ const actions = {
     if (!['open', 'inProduction', 'ready'].includes(so.status)) throw new Reject(409, `Sales order ${so.docNo} is ${so.status}.`);
     const order = await pushToFactory(ctx, 'salesOrders', so, 'sales');
     if (order.factory && order.factory.error) throw new Reject(502, order.factory.error);
-    return { ok: true, order };
+    // sent to a Production Manager portal: the feed asked to carry it there now (the schedule does within five minutes otherwise)
+    return { ok: true, order, ...(isPortal(order.factory && order.factory.companyId) ? { portal: { supplier: PORTALS[order.factory.companyId].supplier, now: !!(await pokePortal()) } } : {}) };
   },
   // the till moves it along (a supervisor or higher), when the factory does not say
   async status(event, b) {

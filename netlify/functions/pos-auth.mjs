@@ -140,6 +140,22 @@ const actions = {
     return { ok: true, uid, existed, mailed, text: email ? (mailed ? name + ' has been emailed a link to set a password.' : name + ' is added, but the email did not go: use "Forgot password" on the sign-in page.') : name + ' is added' + (pin ? ' with a PIN.' : '. Set a PIN so they can sign in at a till.') };
   },
 
+  // the set-your-password email again, for someone on the staff list who signs in with an email: a new person who
+  // lost the first one, or a forgotten password. The same people who may set their PIN may send it (or the person themself).
+  async sendLogin(event, b) {
+    const me = await requireMember(event);
+    const uid = clean(b.uid, 60) || me.uid;
+    const target = uid === me.uid ? me.user : await getDoc('users', uid);
+    if (!target) throw new Reject(404, 'No such person.');
+    if (uid !== me.uid && !mayManage(me.user, target.role, target.entityIds || [], target.storeIds || [])) throw new Reject(403, 'Your role cannot send that person a login email.');
+    if (!target.email) throw new Reject(400, `${target.name} signs in with a PIN only: there is no email to send to. Add an email under Edit first.`);
+    if (target.active === false) throw new Reject(409, `${target.name} is deactivated: reactivate them first.`);
+    try { await sendPasswordReset(target.email, b.continueUrl ? clean(b.continueUrl, 300) : ''); }
+    catch (e) { console.error(e); throw new Reject(502, 'The email did not go just now: try again in a minute.'); }
+    await audit({ entityId: (target.entityIds || [])[0] || '*', action: 'user.loginEmail', actorUid: me.uid, actorName: me.user.name, docType: 'user', docId: uid, details: { name: target.name } });
+    return { ok: true, text: `${target.name} has been emailed a link to set a password (${target.email}). It can take a minute, and may land in spam.` };
+  },
+
   async setPin(event, b) {
     const me = await requireMember(event);
     const uid = clean(b.uid, 60) || me.uid, pin = clean(b.pin, 6);
