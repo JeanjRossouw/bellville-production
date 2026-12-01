@@ -514,3 +514,5 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink-2); text
 .card.iv-saved { margin-top: .7rem; }
 
 .ov-split { font-size: 13px; margin-top: .15rem; }
+
+.fa-cats { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; max-height: 220px; overflow: auto; padding: .4rem 0; }

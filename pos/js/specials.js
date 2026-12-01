@@ -179,7 +179,7 @@ export async function action(act, b) {
   if (act === 'so-factory-sync') return factorySync(id);
   if (act === 'so-sales-open') return openSalesDetail(id);
   if (act === 'so-sales-sync') return salesCall(id, 'factorySync', {}, (r, o) => toast(r.order.status !== o.status ? o.docNo + ' is now ' + SALES_LABEL[r.order.status].toLowerCase() : 'The factory: ' + (r.order.factory.orders || []).map(x => x.orderNo + ' ' + x.status).join(', ')));
-  if (act === 'so-sales-send') return salesCall(id, 'factorySend', {}, (r, o) => toast(o.docNo + ' is at the factory: ' + (r.order.factory.orders || []).map(x => x.orderNo).join(', ')));
+  if (act === 'so-sales-send') return salesCall(id, 'factorySend', {}, (r, o) => toast(o.docNo + ' is at the factory: ' + sentText(r.order)));
   if (act === 'so-sales-status') return salesStatus(id, b.dataset.to);
   if (act === 'so-sales-update') return salesUpdate(id);
   if (act === 'so-sales-handover') return salesHandover(id);
@@ -469,26 +469,42 @@ async function factorySend(id) {
   try {
     const r = await auth.api('factorySend', { orderId: o.id, ...where() }, API.special);
     fresh(id, r);
-    toast(o.docNo + ' is at the factory: ' + (r.order.factory.orders || []).map(x => x.orderNo).join(', '));
+    toast(o.docNo + ' is at the factory: ' + sentText(r.order));
     if (ctx.onChange) ctx.onChange(r);
   } catch (e) { toast(noLine(e), 'warn'); }
 }
-// Admin → Settings → Factory: the owner links the company to a Factory Manager company
-export async function factoryCard(host, entityId) {
+// what a send put at the factory, for the toast: its order numbers, and how many of the order's lines went when not all did
+const sentText = (order) => { const f = order.factory || {}, nos = (f.orders || []).map(x => x.orderNo).filter(Boolean).join(', '); return nos + (f.ofLines && f.sentLines < f.ofLines ? ` (${f.sentLines} of its ${f.ofLines} lines: the rest is not made at the factory)` : ''); };
+// Admin → Settings → Factory: the owner links the company to a Factory Manager company, and says which lines of an
+// order go there: every line, or only those in chosen product categories or named with chosen words (a shop that
+// sells mostly ready stock sends only what the factory builds). `categories` are the company's product categories.
+export async function factoryCard(host, entityId, categories = []) {
   const el = host.querySelector('#se-factory'); if (!el) return;
   let r;
   try { r = await auth.api('factoryCompanies', { entityId }, API.special); } catch (e) { el.innerHTML = `<p class="warn">${esc(e.message)}</p>`; return; }
-  const linked = r.linked;
-  el.innerHTML = `${linked ? `<p>Linked to <strong>${esc(linked.companyName)}</strong>.</p>` : '<p class="muted">Not linked: the till moves a sales order along by hand.</p>'}
+  const linked = r.linked, only = (linked && linked.only) || null;
+  const cats = [...new Set([...categories, ...((only && only.categories) || [])].map(c => String(c || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const has = (c) => !!only && only.categories.some(x => x.toLowerCase() === c.toLowerCase());
+  el.innerHTML = `${linked ? `<p>Linked to <strong>${esc(linked.companyName)}</strong>. ${only ? 'Only ' + esc([only.categories.length ? 'the categories ' + only.categories.join(', ') : '', only.words.length ? 'items named ' + only.words.join(', ') : ''].filter(Boolean).join(' and ')) + ' go to the factory; the rest of an order stays at the shop.' : 'Every line of an order goes to the factory.'}</p>` : '<p class="muted">Not linked: the till moves a sales order along by hand.</p>'}
     ${field('Factory company', 'fa-co', { type: 'select', value: linked ? linked.companyId : '', options: [{ value: '', label: 'None' }, ...(r.companies || []).map(c => ({ value: c.id, label: c.name }))] })}
+    ${field('What goes to the factory when an order is sent', 'fa-what', { type: 'select', value: only ? 'only' : 'all', options: [{ value: 'all', label: 'Every line of the order' }, { value: 'only', label: 'Only what the factory makes (chosen below)' }] })}
+    <div id="fa-only"${only ? '' : ' hidden'}>
+      <div class="fld"><span>Product categories the factory makes</span><div class="fa-cats">${cats.length ? cats.map(c => `<label class="chk"><input type="checkbox" data-facat="${esc(c)}"${has(c) ? ' checked' : ''}> ${esc(c)}</label>`).join('') : '<span class="muted">This company\'s products have no categories yet.</span>'}</div></div>
+      ${field('Also any line whose name or code contains (commas between)', 'fa-words', { value: only ? only.words.join(', ') : '', placeholder: 'e.g. Enclosure' })}
+      <p class="muted">A line goes to the factory when its product is in a ticked category, or its name or code contains one of the words. Everything else on the order (accessories, delivery) stays at the shop. An order with nothing for the factory is not sent, and says so.</p>
+    </div>
     <div class="card-actions"><button class="btn primary" data-act="fa-link">Save factory link</button></div>`;
   if (el.dataset.wired) return;    // one listener per card element: a click on the select must not use it up
   el.dataset.wired = '1';
+  el.addEventListener('change', (e) => { if (e.target.id === 'fa-what') el.querySelector('#fa-only').hidden = e.target.value !== 'only'; });
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]'); if (!b || b.dataset.act !== 'fa-link') return; e.preventDefault();
-    try { const x = await auth.api('factoryLink', { entityId, companyId: val(el, 'fa-co') }, API.special); toast(x.linked ? 'Sales orders go to ' + x.linked.companyName : 'Factory link removed'); }
+    const some = val(el, 'fa-what') === 'only';
+    const choice = some ? { categories: [...el.querySelectorAll('[data-facat]')].filter(x => x.checked).map(x => x.dataset.facat), words: val(el, 'fa-words').split(',').map(x => x.trim()).filter(Boolean) } : { categories: [], words: [] };
+    if (some && !choice.categories.length && !choice.words.length) return toast('Tick at least one category, or give a word, for what the factory makes.', 'warn');
+    try { const x = await auth.api('factoryLink', { entityId, companyId: val(el, 'fa-co'), only: choice }, API.special); toast(x.linked ? (x.linked.only ? 'Only what the factory makes goes to ' : 'Sales orders go to ') + x.linked.companyName : 'Factory link removed'); }
     catch (err) { toast(err.message, 'warn'); }
-    factoryCard(host, entityId);
+    factoryCard(host, entityId, categories);
   });
 }
 // Admin → Settings → Deliveries: the drivers and their private links (a manager adds and changes them)

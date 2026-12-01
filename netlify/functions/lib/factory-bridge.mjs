@@ -4,8 +4,8 @@
 // read back, the schedule's retry of a send that failed, and the cancellation. The document needs id, docNo,
 // entityId, storeId, lines [ { qty, name, netCents, note, spec } ],
 // expectedAt and lastPaidAt; it gets factory {…} and factoryRef.
-import { getDoc, patchDoc, nowIso, audit } from './pos.mjs';
-import { factoryCfg, sendOrder, readOrders, posStatusOf, cancelOrders } from './factory-link.mjs';
+import { getDoc, getDocs, patchDoc, nowIso, audit, Reject } from './pos.mjs';
+import { factoryCfg, sendOrder, readOrders, posStatusOf, cancelOrders, lineForFactory } from './factory-link.mjs';
 
 export const KIND_LABEL = { custom: 'Custom order', sales: 'Sales order' };
 export const histOf = (doc, status, byName, source, note, now) => [...(doc.statusHistory || []), { status, at: now, byName, source, note: note || '' }].slice(-50);
@@ -17,10 +17,18 @@ const asked = (ctx, doc) => doc.factory && doc.factory.requestedAt ? { requested
 export async function pushToFactory(ctx, coll, doc, kind = 'custom') {
   const cfg = factoryCfg(ctx.settings);
   if (!cfg) return doc;    // no factory linked: the till moves the status by hand
+  // where the company sends only what the factory makes: the lines that qualify, by their product's category or their name
+  let only = null;
+  if (cfg.only) {
+    const ids = [...new Set((doc.lines || []).map(l => l.productId).filter(Boolean))];
+    const products = ids.length ? await getDocs('products', ids) : new Map();
+    only = new Set((doc.lines || []).map((l, i) => lineForFactory(cfg.only, l, products.get(l.productId)) ? i + 1 : 0).filter(Boolean));
+    if (!only.size) throw new Reject(400, `Nothing on ${doc.docNo} is made at ${cfg.companyName || 'the factory'}: it takes only ${[cfg.only.categories.length ? 'the categories ' + cfg.only.categories.join(', ') : '', cfg.only.words.length ? 'items named ' + cfg.only.words.join(', ') : ''].filter(Boolean).join(' and ')}. Nothing was sent.`);
+  }
   const store = ctx.store || (await getDoc('stores', doc.storeId)) || { id: doc.storeId, name: doc.storeId };
   try {
-    const sent = await sendOrder(cfg.companyId, doc, { ...ctx.entity, id: ctx.entityId }, { ...store, id: doc.storeId }, kind);
-    const factory = { ...asked(ctx, doc), companyId: cfg.companyId, companyName: cfg.companyName, customerId: sent.customerId, orders: sent.orders, sentAt: doc.factory && doc.factory.sentAt ? doc.factory.sentAt : nowIso(), lastCheckedAt: nowIso(), error: '' };
+    const sent = await sendOrder(cfg.companyId, doc, { ...ctx.entity, id: ctx.entityId }, { ...store, id: doc.storeId }, kind, only);
+    const factory = { ...asked(ctx, doc), companyId: cfg.companyId, companyName: cfg.companyName, customerId: sent.customerId, orders: sent.orders, sentLines: sent.orders.length, ofLines: (doc.lines || []).length, sentAt: doc.factory && doc.factory.sentAt ? doc.factory.sentAt : nowIso(), lastCheckedAt: nowIso(), error: '' };
     const factoryRef = sent.orders.map(o => o.orderNo).filter(Boolean).join(', ');
     const patch = { factory, factoryRef, updatedAt: nowIso() };
     await patchDoc(coll, doc.id, patch);
