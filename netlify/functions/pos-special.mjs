@@ -40,7 +40,7 @@
 //
 // Env: FACTORY_SERVICE_ACCOUNT, POS_GROUP_ID (optional).
 import { json, Reject, clean, randomId, nowIso, getDoc, query, patchDoc, createDoc, serverStamp, bodyOf, audit, requireMember, inEntity, withGroup, rank } from './lib/pos.mjs';
-import { factoryCfg, listCompanies, companyNamed, noteHandover } from './lib/factory-link.mjs';
+import { factoryCfg, listCompanies, companyNamed, noteHandover, onlyOf } from './lib/factory-link.mjs';
 import { completeOnline } from './lib/shopify-import.mjs';
 import { ensureTrack, trackUrl } from './lib/track.mjs';
 import { completeDelivery, newDriverLink, driverUrl, signatureOk } from './lib/delivery.mjs';
@@ -556,10 +556,14 @@ export const actions = {
     const companyId = clean(b.companyId, 60);
     const name = companyId ? await companyNamed(companyId) : '';
     if (companyId && !name) throw new Reject(404, 'No such factory company.');
-    const factory = companyId ? { companyId, companyName: name, linkedAt: nowIso(), linkedBy: u.name } : {};
+    // which lines go: every line, or only those in the chosen categories or named with the chosen words (b.only); a link
+    // saved without saying keeps what was chosen before for the same company
+    const before = ((await getDoc('settings', entityId)) || {}).factory || {};
+    const only = b.only !== undefined ? onlyOf({ only: b.only }) : (before.companyId === companyId ? onlyOf(before) : null);
+    const factory = companyId ? { companyId, companyName: name, linkedAt: nowIso(), linkedBy: u.name, ...(only ? { only } : {}) } : {};
     await patchDoc('settings', entityId, { factory });
-    await audit({ action: companyId ? 'factory.link' : 'factory.unlink', docType: 'settings', docId: entityId, docNo: '', actorUid: uid, actorName: u.name, details: { companyId, name }, entityId, storeId: '', deviceId: 'web' });
-    return { ok: true, linked: companyId ? { companyId, companyName: name } : null };
+    await audit({ action: companyId ? 'factory.link' : 'factory.unlink', docType: 'settings', docId: entityId, docNo: '', actorUid: uid, actorName: u.name, details: { companyId, name, only: only || 'every line' }, entityId, storeId: '', deviceId: 'web' });
+    return { ok: true, linked: companyId ? { companyId, companyName: name, only } : null };
   },
   // send the order to the factory: only ever on request, never by itself
   async factorySend(event, b) {

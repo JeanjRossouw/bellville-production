@@ -17,7 +17,21 @@ const r2 = (c) => Math.round(c) / 100;                   // cents → the factor
 const safe = (s) => String(s || '').replace(/[^\w-]/g, '_').slice(0, 60);
 
 // the link as the POS keeps it in settings/<entityId>.factory
-export const factoryCfg = (settings) => { const f = (settings && settings.factory) || {}; return f.companyId ? { companyId: String(f.companyId), companyName: String(f.companyName || '') } : null; };
+// which lines of an order the factory makes: settings.factory.only { categories [..], words [..] }. With neither, every
+// line goes (a furniture shop's custom orders). With either, a line goes when its product's category is one of the
+// categories, or its name (or its product's name or code) holds one of the words: a shop that sells mostly ready
+// stock sends only what the factory builds (the enclosures, not the thermometers and the delivery).
+const list = (v) => [...new Set((Array.isArray(v) ? v : []).map(x => String(x == null ? '' : x).trim().slice(0, 60)).filter(Boolean))].slice(0, 60);
+export const onlyOf = (f) => { const o = (f && f.only) || {}; const categories = list(o.categories), words = list(o.words); return categories.length || words.length ? { categories, words } : null; };
+const low = (x) => String(x == null ? '' : x).trim().toLowerCase();
+export function lineForFactory(only, line, product) {
+  if (!only) return true;
+  const cat = low(product && product.category);
+  if (cat && only.categories.some(c => low(c) === cat)) return true;
+  const text = [line && line.name, line && line.sku, product && product.name, product && product.sku].map(low).join(' | ');
+  return only.words.some(w => text.includes(low(w)));
+}
+export const factoryCfg = (settings) => { const f = (settings && settings.factory) || {}; return f.companyId ? { companyId: String(f.companyId), companyName: String(f.companyName || ''), only: onlyOf(f) } : null; };
 
 // the factory companies the owner may link to
 export async function listCompanies() {
@@ -83,12 +97,14 @@ export function factoryOrderDoc(so, line, lineNo, { customerId, customerName, st
   };
 }
 // write the orders the custom order needs; the ones already there are kept (a resend writes nothing twice)
-export async function sendOrder(cid, so, entity, store, kind = 'custom') {
+// `only`: the line numbers that go (a Set), or nothing for every line; a line keeps its own number either way
+export async function sendOrder(cid, so, entity, store, kind = 'custom', only = null) {
   const settings = (await getDoc(`companies/${cid}/settings/factory`)) || {};
   const cust = await ensureStoreCustomer(cid, entity, store);
   const orders = [];
   for (let i = 0; i < so.lines.length; i++) {
     const lineNo = i + 1;
+    if (only && !only.has(lineNo)) continue;
     const id = orderDocId(so.id, lineNo);
     const path = `companies/${cid}/orders/${id}`;
     const had = await getDoc(path);

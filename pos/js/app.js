@@ -412,7 +412,7 @@ function paintNow() {
       : adminSub === 'staff' ? staffHtml() : adminSub === 'takeon' ? takeon.takeOnHtml() : devicesHtml();
     screen.innerHTML = `<div class="subnav">${subs.map(x => `<button class="subtab${x.key === adminSub ? ' on' : ''}" data-sub="${x.key}">${esc(x.label)}</button>`).join('')}</div>` + body;
     const shop = $('se-shop'); if (shop) online.shopifyCard(screen, shop.dataset.entity, stores);
-    const fac = $('se-factory'); if (fac) specials.factoryCard(screen, fac.dataset.entity);
+    const fac = $('se-factory'); if (fac) specials.factoryCard(screen, fac.dataset.entity, [...new Set(catalogue.filter(p => p.entityId === fac.dataset.entity && !p.archived).map(p => p.category).filter(Boolean))]);
     const nt = $('se-notify'); if (nt) notify.notifyCard(screen, nt.dataset.entity);
     const drv = $('se-drivers'); if (drv) specials.driversCard(screen, drv.dataset.entity, ((stores || []).find(x => x.entityId === drv.dataset.entity && x.active !== false) || {}).id || '');
   }
