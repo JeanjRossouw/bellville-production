@@ -160,6 +160,13 @@ function wireLogin() {
     catch (err) { $('login-msg').textContent = friendlyAuthError(err); }
     btn.disabled = false;
   });
+  // forgotten password: a link to set a new one, to the email typed above
+  $('login-forgot').addEventListener('click', async () => {
+    const email = val(document, 'login-email');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('login-msg').textContent = 'Type your email address above first, then press Forgot password.'; return; }
+    try { await auth.forgotPassword(email); } catch (err) { console.warn('reset email', err && err.code); }
+    $('login-msg').textContent = 'If ' + email + ' has a login, a link to set a new password is on its way. It can take a minute, and may land in spam.';
+  });
   $('login-switch').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) setLoginMode(b.dataset.mode); });
   $('claim-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -465,9 +472,16 @@ function staffHtml() {
         <td>${esc(roleLabel(u.role))}</td>
         <td>${u.email ? esc(u.email) : '<span class="muted">PIN only</span>'}${u.pinSet ? ' · PIN set' : ' · <span class="warn">no PIN</span>'}</td>
         <td class="muted">${u.role === 'owner' ? 'all' : esc((u.entityIds || []).map(entityName).join(', ')) + ' · ' + esc((u.storeIds || []).map(s => storeName(s) || s).join(', '))}</td>
-        <td class="r nowrap">${u.id === me.uid || mayManage(u) ? `<button class="btn ghost sm" data-act="staff-edit" data-id="${esc(u.id)}">Edit</button> ` : ''}${u.id !== me.uid && mayManage(u) ? `<button class="btn ghost sm" data-act="staff-pin" data-id="${esc(u.id)}">Set PIN</button> <button class="btn ghost sm" data-act="${u.active ? 'staff-off' : 'staff-on'}" data-id="${esc(u.id)}">${u.active ? 'Deactivate' : 'Reactivate'}</button>` : ''}</td>
+        <td class="r nowrap">${u.id === me.uid || mayManage(u) ? `<button class="btn ghost sm" data-act="staff-edit" data-id="${esc(u.id)}">Edit</button> ` : ''}${u.email && u.active && mayManage(u) ? `<button class="btn ghost sm" data-act="staff-login" data-id="${esc(u.id)}" title="Email ${esc(u.name)} a link to set a password: for a new person, or a forgotten password">Send login email</button> ` : ''}${u.id !== me.uid && mayManage(u) ? `<button class="btn ghost sm" data-act="staff-pin" data-id="${esc(u.id)}">Set PIN</button> <button class="btn ghost sm" data-act="${u.active ? 'staff-off' : 'staff-on'}" data-id="${esc(u.id)}">${u.active ? 'Deactivate' : 'Reactivate'}</button>` : ''}</td>
       </tr>`).join('') : `<tr><td colspan="5">${empty('Nobody yet')}</td></tr>`}</tbody>
     </table></div>`;
+}
+// the set-your-password email, sent again
+async function staffLogin(uid, btn) {
+  if (btn) btn.disabled = true;
+  try { const r = await auth.api('sendLogin', { uid, continueUrl: location.origin + location.pathname }); toast(r.text); }
+  catch (e) { toast(e.message, 'warn'); }
+  if (btn) btn.disabled = false;
 }
 function mayManage(u) {
   const me = auth.session.user;
@@ -637,6 +651,7 @@ async function onAction(e) {
     case 'rate-del': return admin.rateDel(w, b.dataset.i);
     case 'staff-add': return staffAdd();
     case 'staff-pin': return staffPin(id);
+    case 'staff-login': return staffLogin(id, b);
     case 'staff-edit': return staffEdit(id);
     case 'staff-off': return staffActive(id, false);
     case 'staff-on': return staffActive(id, true);

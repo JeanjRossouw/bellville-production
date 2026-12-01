@@ -145,6 +145,10 @@ export async function signInEmail(email, password) {
 }
 // A new business: the login (made here, unless already signed in) and its space on the server.
 // While it is being made the app keeps the sign-up screen (session.signingUp).
+// a link to set a new password, to that email (nothing is said about whether the email has a login)
+export async function forgotPassword(email) {
+  await fb.fns.sendPasswordResetEmail(fb.auth, String(email || '').trim(), { url: location.origin + location.pathname });
+}
 export async function signUp({ email, password, businessName, name }) {
   session.signingUp = true; emit();
   try {
