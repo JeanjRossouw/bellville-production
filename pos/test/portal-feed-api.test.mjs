@@ -129,6 +129,19 @@ R.send3 = await call('pos-special', { action: 'factorySend', orderId: 'shp-2992'
 const o92 = (await rcOrders()).find(o => o.id === 'pos-shp-2992-1');
 check('renamed there: the new order carries the new name, and no second supplier is added; with no date it gets a week', R.send3.ok && o92 && o92.builder === 'RC Workshop' && (await pmGet()).repticube.manufacturers.length === 1 && /^\d{4}-\d{2}-\d{2}$/.test(o92.dueDate) && (await getDoc(FO('shp-2992', 1))).dueDate === o92.dueDate, [R.send3.error, o92]);
 
+// ---- a screen saved an older copy over the feed's work (the order and its ledger entry both gone): placed again
+await pmEdit(d => { d.repticube.orders = d.repticube.orders.filter(o => o.id !== 'pos-shp-2992-1'); delete d.posPortalImported['pos-shp-2992-1']; });
+R.lost = await feed({ full: true });
+check('lost there, never deleted there: placed again', R.lost.ok && R.lost.placed === 1 && (await rcOrders()).some(o => o.id === 'pos-shp-2992-1') && (await getDoc(FO('shp-2992', 1))).pmOpen === true, R.lost);
+// the same after it was wrongly closed (as an earlier version did): looked at again, and placed again
+await pmEdit(d => { d.repticube.orders = d.repticube.orders.filter(o => o.id !== 'pos-shp-2992-1'); delete d.posPortalImported['pos-shp-2992-1']; });
+await patchAt(FO('shp-2992', 1), { pmOpen: false });
+R.lost2 = await feed({ full: true });
+check('closed while it was lost: found again and placed again', R.lost2.ok && R.lost2.placed === 1 && (await rcOrders()).some(o => o.id === 'pos-shp-2992-1') && (await getDoc(FO('shp-2992', 1))).pmOpen === true, R.lost2);
+// deleted there on purpose and closed: settled, not read for again
+const gone = await getDoc(FO('shp-2991', 2));
+check('a job deleted there on purpose is settled', gone.pmOpen === false && !!gone.pmGoneAt, gone);
+
 // ---- somebody saves the Production Manager while the feed works: the feed reads again, and loses nothing of theirs
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8085';
 process.env.FACTORY_SERVICE_ACCOUNT = JSON.stringify({ project_id: PID, client_email: 'emulator@test', private_key: '' });
@@ -147,6 +160,13 @@ check('a save in between: the feed reads again; the person\'s order and the new 
 const d0 = { repticube: { orders: [{ id: 'pos-x-1', invoice: 'X', product: 'Built', builder: 'ReptiCube Factory', builderDone: true }], manufacturers: [{ id: 'MFG-POS-repticube', name: 'ReptiCube Factory' }] } };
 const ap = applyPortal(d0, { biz: 'repticube', supplier: 'ReptiCube Factory', supplierId: 'MFG-POS-repticube' }, [{ id: 'pos-x-1', status: 'cancelled', pmPlacedAt: 'x', pmOpen: true, cancelReason: 'Cancelled at the till' }]);
 check('cancelled after it was built: kept on the portal with a note, and closed', d0.repticube.orders.length === 1 && d0.repticube.orders[0].builderComments.some(c => /Cancelled at the till/.test(c.text)) && ap.patches[0].patch.pmOpen === false && ap.changed, ap);
+// the till on a site without the Production Manager's key: told plainly, nothing run
+const { pokePortal } = await import(REPO + '/netlify/functions/lib/portal-link.mjs');
+const k0 = process.env.FIREBASE_SERVICE_ACCOUNT; delete process.env.FIREBASE_SERVICE_ACCOUNT;
+R.nopoke = await pokePortal(); process.env.FIREBASE_SERVICE_ACCOUNT = k0;
+check('the till without the key is told which key to add', R.nopoke.ok === false && R.nopoke.configured === false && /add FIREBASE_SERVICE_ACCOUNT/.test(R.nopoke.error) && /goes across by itself once the key is there/.test(R.nopoke.error), R.nopoke);
+R.okpoke = await pokePortal();
+check('with both keys the till runs the feed itself', R.okpoke.ok === true && R.okpoke.configured === true, R.okpoke);
 // a site without the Production Manager's key says so, and does nothing
 const { handler } = await import(REPO + '/netlify/functions/pos-portal-feed.mjs');
 const keep = process.env.FIREBASE_SERVICE_ACCOUNT; delete process.env.FIREBASE_SERVICE_ACCOUNT;

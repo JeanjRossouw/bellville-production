@@ -179,7 +179,7 @@ export async function action(act, b) {
   if (act === 'so-factory-sync') return factorySync(id);
   if (act === 'so-sales-open') return openSalesDetail(id);
   if (act === 'so-sales-sync') return salesCall(id, 'factorySync', {}, (r, o) => toast(r.order.status !== o.status ? o.docNo + ' is now ' + SALES_LABEL[r.order.status].toLowerCase() : 'The factory: ' + (r.order.factory.orders || []).map(x => x.orderNo + ' ' + x.status).join(', ')));
-  if (act === 'so-sales-send') return salesCall(id, 'factorySend', {}, (r, o) => toast(o.docNo + ' is at the factory: ' + sentText(r.order, r.portal)));
+  if (act === 'so-sales-send') return salesCall(id, 'factorySend', {}, (r, o) => toast(o.docNo + ' is at the factory: ' + sentText(r.order, r.portal), r.portal && !r.portal.now ? 'warn' : undefined));
   if (act === 'so-sales-status') return salesStatus(id, b.dataset.to);
   if (act === 'so-sales-update') return salesUpdate(id);
   if (act === 'so-sales-handover') return salesHandover(id);
@@ -469,12 +469,12 @@ async function factorySend(id) {
   try {
     const r = await auth.api('factorySend', { orderId: o.id, ...where() }, API.special);
     fresh(id, r);
-    toast(o.docNo + ' is at the factory: ' + sentText(r.order, r.portal));
+    toast(o.docNo + ' is at the factory: ' + sentText(r.order, r.portal), r.portal && !r.portal.now ? 'warn' : undefined);
     if (ctx.onChange) ctx.onChange(r);
   } catch (e) { toast(noLine(e), 'warn'); }
 }
 // what a send put at the factory, for the toast: its order numbers, and how many of the order's lines went when not all did
-const sentText = (order, portal) => { const f = order.factory || {}, nos = (f.orders || []).map(x => x.orderNo).filter(Boolean).join(', '); return nos + (f.ofLines && f.sentLines < f.ofLines ? ` (${f.sentLines} of its ${f.ofLines} lines: the rest is not made at the factory)` : '') + (portal ? (portal.now ? ` · on the ${portal.supplier} portal now` : ` · it shows on the ${portal.supplier} portal within five minutes`) : ''); };
+const sentText = (order, portal) => { const f = order.factory || {}, nos = (f.orders || []).map(x => x.orderNo).filter(Boolean).join(', '); return nos + (f.ofLines && f.sentLines < f.ofLines ? ` (${f.sentLines} of its ${f.ofLines} lines: the rest is not made at the factory)` : '') + (portal ? (portal.now ? ` · on the ${portal.supplier} portal now` : ` · NOT on the ${portal.supplier} portal yet. ${portal.problem || 'It is tried again every five minutes.'}`) : ''); };
 // Admin → Settings → Factory: the owner links the company to a Factory Manager company, and says which lines of an
 // order go there: every line, or only those in chosen product categories or named with chosen words (a shop that
 // sells mostly ready stock sends only what the factory builds). `categories` are the company's product categories.
@@ -485,7 +485,7 @@ export async function factoryCard(host, entityId, categories = []) {
   const linked = r.linked, only = (linked && linked.only) || null;
   const cats = [...new Set([...categories, ...((only && only.categories) || [])].map(c => String(c || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const has = (c) => !!only && only.categories.some(x => x.toLowerCase() === c.toLowerCase());
-  el.innerHTML = `${linked ? `<p>Linked to <strong>${esc(linked.companyName)}</strong>. ${only ? 'Only ' + esc([only.categories.length ? 'the categories ' + only.categories.join(', ') : '', only.words.length ? 'items named ' + only.words.join(', ') : ''].filter(Boolean).join(' and ')) + ' go to the factory; the rest of an order stays at the shop.' : 'Every line of an order goes to the factory.'}</p>${linked.portal ? `<p class="muted">This is a portal in the Production Manager. What is sent shows there on the staff portal under <strong>🏭 ${esc(linked.supplier)}</strong>, and on that supplier's own portal: give the factory its login there, under 🏭 Suppliers → 🔑 Make login. When the factory marks an item done, the order here becomes ready.</p>` : ''}` : '<p class="muted">Not linked: the till moves a sales order along by hand.</p>'}
+  el.innerHTML = `${linked ? `<p>Linked to <strong>${esc(linked.companyName)}</strong>. ${only ? 'Only ' + esc([only.categories.length ? 'the categories ' + only.categories.join(', ') : '', only.words.length ? 'items named ' + only.words.join(', ') : ''].filter(Boolean).join(' and ')) + ' go to the factory; the rest of an order stays at the shop.' : 'Every line of an order goes to the factory.'}</p>${linked.portal ? `<p class="muted">This is a portal in the Production Manager. What is sent shows there on the staff portal under <strong>🏭 ${esc(linked.supplier)}</strong>, and on that supplier's own portal: give the factory its login there, under 🏭 Suppliers → 🔑 Make login. When the factory marks an item done, the order here becomes ready.</p>${linked.problem ? `<p class="warn"><strong>Not connected yet.</strong> ${esc(linked.problem)}</p>` : ''}` : ''}` : '<p class="muted">Not linked: the till moves a sales order along by hand.</p>'}
     ${field('Factory company', 'fa-co', { type: 'select', value: linked ? linked.companyId : '', options: [{ value: '', label: 'None' }, ...(r.companies || []).map(c => ({ value: c.id, label: c.name }))] })}
     ${field('What goes to the factory when an order is sent', 'fa-what', { type: 'select', value: only ? 'only' : 'all', options: [{ value: 'all', label: 'Every line of the order' }, { value: 'only', label: 'Only what the factory makes (chosen below)' }] })}
     <div id="fa-only"${only ? '' : ' hidden'}>
@@ -502,7 +502,7 @@ export async function factoryCard(host, entityId, categories = []) {
     const some = val(el, 'fa-what') === 'only';
     const choice = some ? { categories: [...el.querySelectorAll('[data-facat]')].filter(x => x.checked).map(x => x.dataset.facat), words: val(el, 'fa-words').split(',').map(x => x.trim()).filter(Boolean) } : { categories: [], words: [] };
     if (some && !choice.categories.length && !choice.words.length) return toast('Tick at least one category, or give a word, for what the factory makes.', 'warn');
-    try { const x = await auth.api('factoryLink', { entityId, companyId: val(el, 'fa-co'), only: choice }, API.special); toast(x.linked ? (x.linked.only ? 'Only what the factory makes goes to ' : 'Sales orders go to ') + x.linked.companyName + (x.linked.portal && !x.linked.reached ? ' (the Production Manager did not answer just now: the first order shows there within five minutes)' : '') : 'Factory link removed', x.linked && x.linked.portal && !x.linked.reached ? 'warn' : undefined); }
+    try { const x = await auth.api('factoryLink', { entityId, companyId: val(el, 'fa-co'), only: choice }, API.special); toast(x.linked ? (x.linked.only ? 'Only what the factory makes goes to ' : 'Sales orders go to ') + x.linked.companyName + (x.linked.portal && !x.linked.reached ? '. ' + (x.linked.problem || 'The Production Manager did not answer just now: it is tried again every five minutes.') : '') : 'Factory link removed', x.linked && x.linked.portal && !x.linked.reached ? 'warn' : undefined); }
     catch (err) { toast(err.message, 'warn'); }
     factoryCard(host, entityId, categories);
   });

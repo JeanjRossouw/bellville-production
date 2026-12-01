@@ -25,16 +25,16 @@ export async function ensurePortalCompany(cid) {
   return p.name;
 }
 
-// Ask the feed to run now, so an order sent from the till is on the portal at once and not at the next five minutes.
-// Here, where this site holds both databases' keys; otherwise the Production Manager's site is asked (it answers with
-// counts only, and runs nothing but the same sync its own schedule runs). Never fails the caller: null when not reached.
-const here = () => !!(String(process.env.FIREBASE_SERVICE_ACCOUNT || '').trim() && String(process.env.FACTORY_SERVICE_ACCOUNT || process.env.COUCHPOTATO_SERVICE_ACCOUNT || '').trim());
-export const PORTAL_FEED_URL = () => process.env.PORTAL_FEED_URL || 'https://bellville-production.netlify.app/.netlify/functions/pos-portal-feed';
-export async function pokePortal({ full = false, ms = 4500 } = {}) {
-  try {
-    if (here()) { const { runPortalFeed } = await import('./portal-feed.mjs'); return await runPortalFeed({ full }); }
-    const r = await fetch(PORTAL_FEED_URL(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ full: !!full }), signal: AbortSignal.timeout(ms) });
-    const j = await r.json().catch(() => null);
-    return j && j.ok ? j : null;
-  } catch (e) { console.error('portal feed not reached:', e.message); return null; }
+// Run the feed now, so an order sent from the till is on the portal at once and not at the next five minutes. It runs
+// where this site holds both databases' keys: the till's own (FACTORY_SERVICE_ACCOUNT) and the Production Manager's
+// (FIREBASE_SERVICE_ACCOUNT). Without the second there is nothing to run, here or on the schedule, and the caller
+// is told so the till can say it plainly. Never fails the caller.
+export const portalConfigured = () => !!(String(process.env.FIREBASE_SERVICE_ACCOUNT || '').trim() && String(process.env.FACTORY_SERVICE_ACCOUNT || process.env.COUCHPOTATO_SERVICE_ACCOUNT || '').trim());
+export const NOT_CONFIGURED = 'The till cannot reach the Production Manager yet: the owner must add FIREBASE_SERVICE_ACCOUNT (the Production Manager\'s key) to this site on Netlify. What has been sent waits, and goes across by itself once the key is there.';
+export async function pokePortal({ full = false, ms = 6000 } = {}) {
+  if (!portalConfigured()) return { ok: false, configured: false, error: NOT_CONFIGURED };
+  // not for longer than the caller can wait: a run that is cut short is finished by the next (nothing is placed twice)
+  const slow = new Promise(r => setTimeout(() => r({ ok: false, error: 'The Production Manager is slow to answer just now. It is tried again every five minutes.' }), ms));
+  try { const { runPortalFeed } = await import('./portal-feed.mjs'); return { configured: true, ...(await Promise.race([runPortalFeed({ full }), slow])) }; }
+  catch (e) { console.error('portal feed failed:', e.message); return { ok: false, configured: true, error: 'The Production Manager did not take it just now (' + String(e.message).slice(0, 160) + '). It is tried again every five minutes.' }; }
 }

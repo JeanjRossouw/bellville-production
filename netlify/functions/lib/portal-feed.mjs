@@ -86,7 +86,13 @@ export function applyPortal(data, p, fmOrders, now = iso()) {
       patches.push({ id: fm.id, patch });
       continue;
     }
-    if (!fm.pmOpen) continue;
+    // no longer followed, yet still to be made: looked at once more. There after all → followed again; deleted there on
+    // purpose (the ledger knows it) → settled; in neither (the write was lost) → placed again, below
+    if (!fm.pmOpen) {
+      if (cancelled || fm.handedOverAt || fm.pmGoneAt || !['new', 'in-production'].includes(fm.status)) continue;
+      if (o) { patches.push({ id: fm.id, patch: { pmOpen: true } }); continue; }
+      if (ledger[fm.id]) { patches.push({ id: fm.id, patch: { pmGoneAt: now } }); continue; }
+    }
 
     // → cancelled at the till: withdrawn, unless it was already built (then kept, with a note)
     if (cancelled) {
@@ -95,8 +101,14 @@ export function applyPortal(data, p, fmOrders, now = iso()) {
       patches.push({ id: fm.id, patch: { pmOpen: false } }); counts.closed++;
       continue;
     }
+    // not there and not in the ledger: it was never deleted there, the write was lost (a screen saved an older copy over it): placed again
+    if (!o && !ledger[fm.id]) {
+      o = portalOrder(fm, sup.name, today); orders.push(o); ledger[fm.id] = now; changed = true; counts.placed++; log.push('placed again ' + o.invoice + ' ' + o.product);
+      patches.push({ id: fm.id, patch: { pmOpen: true, pmPlacedAt: now, events: ev(fm, 'Placed again on the ' + sup.name + ' portal (it had gone missing there)', now) } });
+      continue;
+    }
     // ← deleted in the Production Manager: nothing left to follow
-    if (!o) { patches.push({ id: fm.id, patch: { pmOpen: false, events: ev(fm, 'Removed from the portal in the Production Manager', now) } }); counts.closed++; continue; }
+    if (!o) { patches.push({ id: fm.id, patch: { pmOpen: false, pmGoneAt: now, events: ev(fm, 'Removed from the portal in the Production Manager', now) } }); counts.closed++; continue; }
 
     const done = !!o.builderDone || o.status === 'done' || o.status === 'delivered';
     const started = done || o.status === 'in-production' || !!o.startDate;
@@ -136,8 +148,9 @@ export async function runPortalFeed({ full = false, pm = defaultPm } = {}) {
     const byId = new Map(); [...fresh, ...open].forEach(o => byId.set(o.id, o));
     const fmOrders = [...byId.values()];
     const urgent = !co.pmSupplierAt || fmOrders.some(o => !o.pmPlacedAt && o.status !== 'cancelled' || o.pmOpen && (o.status === 'cancelled' || o.handedOverAt));
+    const closedNew = fresh.some(o => o.pmPlacedAt && !o.pmOpen && !o.pmGoneAt && !o.handedOverAt);   // closed while still to be made: checked on the way back, in case the write was lost
     const last = Date.parse(co.pmBackAt || '') || 0;
-    const backDue = open.length > 0 && Date.now() - last > (full ? FULL_NO_SOONER_MS : BACK_EVERY_MS);
+    const backDue = (open.length > 0 || closedNew) && Date.now() - last > (full ? FULL_NO_SOONER_MS : BACK_EVERY_MS);
     if (urgent || backDue) work.push({ cid, p, fmOrders });
   }
   if (!work.length) return out;
@@ -161,6 +174,7 @@ export async function runPortalFeed({ full = false, pm = defaultPm } = {}) {
     for (const { id, patch } of r.patches) await patchDoc(`companies/${cid}/orders/${id}`, { ...patch, updatedAt: now, updatedBy: 'Production Manager' });
     await patchDoc('companies/' + cid, { pmBackAt: now, pmSupplierAt: now, pmSupplier: r.supplier });
     for (const k of ['placed', 'started', 'ready', 'reopened', 'moved', 'withdrawn', 'delivered']) out[k] += r.counts[k];
+    if (r.log.length) console.log('portal feed ' + cid + ': ' + r.log.join('; '));
   }
   return out;
 }

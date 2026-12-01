@@ -41,7 +41,7 @@
 // Env: FACTORY_SERVICE_ACCOUNT, POS_GROUP_ID (optional).
 import { json, Reject, clean, randomId, nowIso, getDoc, query, patchDoc, createDoc, serverStamp, bodyOf, audit, requireMember, inEntity, withGroup, rank } from './lib/pos.mjs';
 import { factoryCfg, listCompanies, companyNamed, noteHandover, onlyOf } from './lib/factory-link.mjs';
-import { PORTALS, isPortal, portalChoices, ensurePortalCompany, pokePortal } from './lib/portal-link.mjs';
+import { PORTALS, isPortal, portalChoices, ensurePortalCompany, pokePortal, portalConfigured, NOT_CONFIGURED } from './lib/portal-link.mjs';
 import { completeOnline } from './lib/shopify-import.mjs';
 import { ensureTrack, trackUrl } from './lib/track.mjs';
 import { completeDelivery, newDriverLink, driverUrl, signatureOk } from './lib/delivery.mjs';
@@ -551,7 +551,7 @@ export const actions = {
     // the factory companies, and the Production Manager's portals (a portal is a relay company, made when first linked)
     const companies = [...portalChoices(), ...(await listCompanies()).filter(c => !isPortal(c.id))];
     const linked = factoryCfg(settings);
-    return { ok: true, companies, linked: linked && linked.portal ? { ...linked, supplier: PORTALS[linked.companyId].supplier } : linked };
+    return { ok: true, companies, linked: linked && linked.portal ? { ...linked, supplier: PORTALS[linked.companyId].supplier, ...(portalConfigured() ? {} : { problem: NOT_CONFIGURED }) } : linked };
   },
   async factoryLink(event, b) {
     const { uid, user: u } = await requireMember(event);
@@ -569,7 +569,7 @@ export const actions = {
     await audit({ action: companyId ? 'factory.link' : 'factory.unlink', docType: 'settings', docId: entityId, docNo: '', actorUid: uid, actorName: u.name, details: { companyId, name, only: only || 'every line' }, entityId, storeId: '', deviceId: 'web' });
     // a portal: the feed is asked to run now, so the portal's supplier is in the Production Manager before the first order
     const fed = companyId && isPortal(companyId) ? await pokePortal() : null;
-    return { ok: true, linked: companyId ? { companyId, companyName: name, only, ...(isPortal(companyId) ? { portal: true, supplier: PORTALS[companyId].supplier, reached: !!fed } : {}) } : null };
+    return { ok: true, linked: companyId ? { companyId, companyName: name, only, ...(isPortal(companyId) ? { portal: true, supplier: PORTALS[companyId].supplier, reached: !!(fed && fed.ok), ...(fed && !fed.ok ? { problem: fed.error } : {}) } : {}) } : null };
   },
   // send the order to the factory: only ever on request, never by itself
   async factorySend(event, b) {
@@ -595,8 +595,8 @@ export const actions = {
 // ---- the factory (lib/factory-bridge.mjs): the order written into the linked company when someone sends it, its status read back
 const FORWARD_SPECIAL = { depositPaid: ['inProduction', 'ready'], inProduction: ['ready'] };
 const pushToFactory = (ctx, so) => pushBridge(ctx, 'specialOrders', so, 'custom');
-// sent to a Production Manager portal: the feed asked to carry it there now; `now` false when it could not be reached (the schedule carries it within five minutes)
-const onPortal = async (order) => order.factory && isPortal(order.factory.companyId) ? { portal: { supplier: PORTALS[order.factory.companyId].supplier, now: !!(await pokePortal()) } } : {};
+// sent to a Production Manager portal: the feed run now, to carry it there; `now` false with the reason when it did not go across
+const onPortal = async (order) => { if (!(order.factory && isPortal(order.factory.companyId))) return {}; const fed = await pokePortal(); return { portal: { supplier: PORTALS[order.factory.companyId].supplier, now: fed.ok === true, ...(fed.ok ? {} : { problem: fed.error }) } }; };
 const syncFromFactory = (so) => syncBridge('specialOrders', so, FORWARD_SPECIAL);
 
 // a status step: only forward, only inProduction or ready from here (delivery and cancellation have their own actions)
