@@ -40,8 +40,10 @@ const actions = {
     if (!['open', 'inProduction', 'ready'].includes(so.status)) throw new Reject(409, `Sales order ${so.docNo} is ${so.status}.`);
     const order = await pushToFactory(ctx, 'salesOrders', so, 'sales');
     if (order.factory && order.factory.error) throw new Reject(502, order.factory.error);
-    // sent to a Production Manager portal: the feed asked to carry it there now (the schedule does within five minutes otherwise)
-    return { ok: true, order, ...(isPortal(order.factory && order.factory.companyId) ? { portal: { supplier: PORTALS[order.factory.companyId].supplier, now: !!(await pokePortal()) } } : {}) };
+    // sent to a Production Manager portal: the feed run now, to carry it there; `now` false with the reason when it did not go across
+    if (!isPortal(order.factory && order.factory.companyId)) return { ok: true, order };
+    const fed = await pokePortal();
+    return { ok: true, order, portal: { supplier: PORTALS[order.factory.companyId].supplier, now: fed.ok === true, ...(fed.ok ? {} : { problem: fed.error }) } };
   },
   // the till moves it along (a supervisor or higher), when the factory does not say
   async status(event, b) {

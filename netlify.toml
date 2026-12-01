@@ -37,7 +37,8 @@
 [functions."pos-factory-sync"]
   schedule = "*/10 * * * *"
 # The till's orders for a Production Manager portal (ReptiCube's factory): carried there, and "done" carried back,
-# every five minutes. Works where both databases' keys are set (the Production Manager's site).
+# every five minutes. Works where both databases' keys are set: the till's site (factorymanager-za), with
+# FIREBASE_SERVICE_ACCOUNT (the Production Manager's key) added beside FACTORY_SERVICE_ACCOUNT.
 [functions."pos-portal-feed"]
   schedule = "*/5 * * * *"
 # Automatic client messages on orders whose status or date moved: every five minutes, where a company switched it on.
