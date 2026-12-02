@@ -16,6 +16,7 @@
 import * as auth from './auth.js';
 import { fb, watch } from './db.js';
 import { esc, money, empty } from './ui.js';
+import { API } from './config.js';
 
 const FEED = 30;
 const pad = (n) => String(n).padStart(2, '0');
@@ -161,10 +162,37 @@ function periodBoxes(evs, ps, { noun = ['sale', 'sales'], orders = false } = {})
   }).join('')}</div>`;
 }
 
+// ---- gross profit for the month so far (worked out by the server from the cost prices): read when the screen
+// opens and on Refresh, not live
+const pf = { data: null, busy: false, error: '', for: '' };
+async function loadProfit(force) {
+  const key = (auth.session.user || {}).id || 'me';
+  if (pf.busy || (!force && pf.for === key)) return;
+  pf.busy = true; pf.error = ''; pf.for = key;
+  try { pf.data = await auth.api('profit', {}, API.report); } catch (e) { pf.error = e.message; }
+  pf.busy = false; repaint();
+}
+export function action(act) { if (act === 'ov-profit') return loadProfit(true); }
+function profitCard() {
+  const d = pf.data;
+  const head = `<div class="ov-head"><h2>Gross profit this month</h2><button class="btn ghost sm" data-act="ov-profit"${pf.busy ? ' disabled' : ''}>Refresh</button></div>`;
+  if (pf.error) return `<div class="card ov-profit" data-biz="profit">${head}<p class="warn">${esc(pf.error)}</p></div>`;
+  if (!d) return `<div class="card ov-profit" data-biz="profit">${head}<p class="muted">Working it out…</p></div>`;
+  const nice = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+  const pct = (v) => v == null ? '—' : v + '%';
+  const tr = (r, bold) => `<tr${bold ? ' class="ov-total"' : ''}><td>${bold ? '<strong>' + esc(r.name) + '</strong>' : esc(r.name)}${r.onlineOrders ? `<div class="muted">incl. ${esc(money(r.onlineExclCents))} online (${r.onlineOrders} order${r.onlineOrders === 1 ? '' : 's'})</div>` : ''}</td>
+    <td class="r">${esc(money(r.soldExclCents))}</td><td class="r">${esc(money(r.costCents))}</td><td class="r"><strong class="${r.profitCents < 0 ? 'warn' : ''}">${esc(money(r.profitCents))}</strong></td><td class="r">${pct(r.profitPct)}</td><td class="r">${pct(r.markupPct)}</td></tr>`;
+  return `<div class="card ov-profit" data-biz="profit">${head}
+    <p class="muted ov-note">${esc(nice(d.from))} to ${esc(nice(d.to))}: sales excl. VAT less the cost price of what was sold, refunds taken off, online orders included, delivery fees left out. Not rent, wages or other expenses.</p>
+    <div style="overflow:auto"><table class="tbl"><thead><tr><th>Business</th><th class="r">Sales excl. VAT</th><th class="r">Cost of goods</th><th class="r">Gross profit</th><th class="r">Margin</th><th class="r">Markup</th></tr></thead>
+      <tbody>${d.businesses.map(r => tr(r)).join('')}${d.businesses.length > 1 ? tr({ name: 'All together', ...d.total }, true) : ''}</tbody></table></div>
+    ${d.total.noCostLines ? `<p class="warn ov-note">${d.total.noCostLines} line${d.total.noCostLines === 1 ? '' : 's'} sold ${d.total.noCostLines === 1 ? 'has' : 'have'} no cost price, so ${d.total.noCostLines === 1 ? 'it counts' : 'they count'} as all profit and this figure is too high. Fill in the costs under Products.</p>` : ''}</div>`;
+}
+
 export function overviewHtml() {
   const u = auth.session.user;
   if (!u || u.role !== 'owner') return empty('For the owner', 'All businesses shows every company’s sales together: it is for the owner.');
-  ensure();
+  ensure(); loadProfit();
   const ps = periods();
   const loading = !ov.ready.sales || !ov.ready.notes || !ov.ready.online || !ov.ready.factories;
   const evs = events();
@@ -201,6 +229,7 @@ export function overviewHtml() {
   return `<div class="page-head"><h1>All businesses</h1><p class="sub">${loading ? 'Loading…' : 'Live: it changes as sales come in.'} ${esc(plural(count, 'business', 'businesses'))}.</p></div>
     ${count > 1 ? `<div class="card ov-biz ov-all" data-biz="all"><div class="ov-head"><h2>Everything together</h2></div>${periodBoxes(together, ps)}${ownBilled ? `<p class="muted ov-note">What a factory invoiced your own shops (${esc(money(ownBilled))} this month) is left out here: the shop’s sale already counts it.</p>` : ''}</div>` : ''}
     ${count ? '' : empty('No businesses yet', 'Add a company under Admin → Companies. Factory Manager companies you belong to with this same email show here too.')}
+    ${shops.length ? profitCard() : ''}
     <div class="ov-grid">${shops.map(shopCard).join('')}${ov.factories.map(factoryCard).join('')}</div>
     <div class="card ov-feed"><h2>As it happens</h2>
       ${feed.length ? `<table class="tbl"><tbody>${feed.map(e => `<tr class="${e.refund ? 'ov-refund' : ''}${e.money ? '' : ' ov-order'}"><td class="ov-when">${esc(when(e))}</td><td><strong>${esc(e.bizName)}</strong>${e.where ? ' · ' + esc(e.where) : ''}<div class="muted">${esc(e.what)}${e.who ? ' · ' + esc(e.who) : ''}${e.own ? ' · from your shop' : ''}</div></td><td class="r">${e.money ? '' : '<span class="chip">order</span> '}${esc(money(e.cents))}</td></tr>`).join('')}</tbody></table>`

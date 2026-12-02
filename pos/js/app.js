@@ -618,6 +618,7 @@ async function onAction(e) {
   if (b.dataset.act.startsWith('lb-')) return laybys.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('so-')) return specials.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('sv-')) return service.action(b.dataset.act, b);
+  if (b.dataset.act.startsWith('ov-')) return overview.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('tk-')) return tasks.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('st-')) { e.preventDefault(); return stock.action(b.dataset.act, b); }
   if (b.dataset.act.startsWith('by-')) { e.preventDefault(); return buying.action(b.dataset.act, b); }
