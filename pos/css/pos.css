@@ -549,3 +549,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink-2); text
 .sv-hit:hover { border-color: #111; }
 .sv-earlier { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .5rem; font-size: 12.5px; }
 .sv-earlier p { margin: .35rem 0; }
+
+/* Admin → Settings → Pricing: a target markup per category */
+.pr-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .35rem .8rem; }
+.pr-cat { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: 13px; }
+.pr-cat input { width: 5.5rem; }

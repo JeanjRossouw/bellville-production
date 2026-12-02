@@ -107,7 +107,7 @@ const toolMsg = (L) => L.body.messages;
 R.low = await ask('[tool:low_stock_by_supplier {}]', own.idToken);
 L = mock.last();
 check('the tool ran and its result reached the model', R.low.ok && /Mock answer after tools/.test(R.low.answer) && toolMsg(L).length === 3 && toolMsg(L)[1].content.some(b => b.type === 'tool_use') && /Lamp Co/.test(toolMsg(L)[2].content[0].content) && /"suggestQty":10/.test(toolMsg(L)[2].content[0].content) && R.low.cards.length === 0, { answer: R.low.answer.slice(0, 200), n: toolMsg(L).length });
-check('the tools were sent, strict', Array.isArray(L.body.tools) && L.body.tools.length === 5 && L.body.tools.every(t => t.strict === true && t.input_schema.additionalProperties === false), L.body.tools && L.body.tools.map(t => t.name));
+check('the tools were sent, strict', Array.isArray(L.body.tools) && L.body.tools.length === 7 && L.body.tools.every(t => t.strict === true && t.input_schema.additionalProperties === false), L.body.tools && L.body.tools.map(t => t.name));
 // ---- a purchase order: proposed, confirmed into a draft, by a manager only
 const poCall = '[tool:propose_purchase_orders {"orders":[{"supplierId":"s1","lines":[{"itemId":"p_lamp","qty":10}]}],"note":"for the weekend"}]';
 R.poCas = await ask(poCall); L = mock.last();
@@ -136,6 +136,53 @@ R.noTitle = await call('pos-tasks', { action: 'add', title: '', ...bell }); chec
 R.done = await call('pos-tasks', { action: 'done', taskId: R.add.task.id, ...bell }); check('ticked by Cathy', R.done.ok && R.done.task.status === 'done' && R.done.task.doneBy === 'Cathy', R.done);
 R.reopen = await call('pos-tasks', { action: 'reopen', taskId: R.add.task.id, ...bell }); check('reopened', R.reopen.ok && R.reopen.task.status === 'open', R.reopen);
 const au = await listColl('auditLog'); check('audited: the orders and tasks via the assistant, the task by hand', ['assistant.purchaseOrders', 'assistant.tasks', 'task.add', 'task.done', 'task.reopen', 'layby.remind'].every(a => au.some(x => x.action === a)), au.map(a => a.action));
+// ---- discounts against the target markup, by role
+const { pricingSettings, targetFor, markupPct, floorPriceCents, discountCheck } = await import(REPO + '/pos/js/pricing-terms.js');
+check('the sums: markup on cost excl. VAT; the lowest price that keeps the target; the most discount', markupPct(50000, 20000, 1500) === 117.4 && floorPriceCents(20000, 100, 1500) === 46000 && floorPriceCents(20000, 100, 0) === 40000 && discountCheck({ listCents: 50000, costCents: 20000, rateBp: 1500, targetPct: 100 }, { discountPct: 10 }).keepsTarget === false && discountCheck({ listCents: 50000, costCents: 20000, rateBp: 1500, targetPct: 100 }, {}).maxDiscountPct === 8 && discountCheck({ listCents: 50000, costCents: 20000, rateBp: 1500, targetPct: 100 }, { priceCents: 46000 }).keepsTarget === true, [markupPct(50000, 20000, 1500), floorPriceCents(20000, 100, 1500)]);
+check('a category\'s own target wins over the company\'s; none set is none', targetFor({ pricing: { targetMarkupPct: 60, byCategory: { Lighting: 100 } } }, 'lighting').pct === 100 && targetFor({ pricing: { targetMarkupPct: 60, byCategory: { Lighting: 100 } } }, 'Sofas').pct === 60 && targetFor({}, 'Sofas') === null && pricingSettings({ pricing: { targetMarkupPct: '', byCategory: { A: 'x', B: 50 } } }).targetMarkupPct === null && Object.keys(pricingSettings({ pricing: { byCategory: { A: 'x', B: 50 } } }).byCategory).join() === 'B');
+const toolOut = () => JSON.parse(toolMsg(mock.last())[2].content[0].content);
+const disc = (pct, price, token) => ask(`[tool:check_discount {"item":"lamp","discountPct":${pct},"priceRands":${price}}]`, token);
+// no target yet: only the person's own limit
+R.d0 = await disc(10, 0); let out = toolOut();
+check('no target set: a cashier is told only about their own limit, and no cost', R.d0.ok && out.found === 1 && /No target markup is set/.test(out.items[0].verdict) && /10% is over it, so a supervisor must approve/.test(out.items[0].verdict) && !/cost|markup/i.test(Object.keys(out.items[0]).join()), out.items[0]);
+await patchAt('pos/retail/settings/BF', { pricing: { targetMarkupPct: 60, byCategory: { Lighting: 100 } } });
+R.d1 = await disc(10, 0); out = toolOut();
+check('a cashier, 10% on the lamp: NO, with the price after, the lowest price and the most discount', out.items[0].product === 'Lamp' && out.items[0].normalPrice === 'R 500.00' && out.items[0].priceAfter === 'R 450.00' && out.items[0].lowestPrice === 'R 460.00' && out.items[0].mostDiscountPct === 8 && /^NO: 10% off \(R 450\.00\) goes below the target\. The most is 8% \(R 460\.00\)/.test(out.items[0].verdict) && /needs a supervisor's PIN/.test(out.items[0].verdict), out.items[0]);
+check('…and nothing about the cost, the markup or the profit reaches the model for a cashier', !/200\.00|117|markup|cost|profit/i.test(JSON.stringify(out.items)) && /NEVER state, estimate or hint at the cost price/.test(out.rule), JSON.stringify(out).slice(0, 600));
+R.d2 = await disc(5, 0); out = toolOut();
+check('5%: yes, within the cashier\'s own limit', /^YES: 5% off \(R 475\.00\) keeps the target and is within this person's own limit of 5%/.test(out.items[0].verdict), out.items[0].verdict);
+R.d3 = await disc(8, 0); out = toolOut();
+check('8%: keeps the target but is over the cashier\'s limit: a supervisor\'s PIN', /keeps the target, but 8% is over this person's own limit of 5%: a supervisor must approve/.test(out.items[0].verdict), out.items[0].verdict);
+R.d4 = await disc(0, 455); out = toolOut();
+check('a price asked for instead of a percentage', out.items[0].asked === '9% off' && out.items[0].priceAfter === 'R 455.00' && /^NO/.test(out.items[0].verdict), out.items[0]);
+R.d5 = await disc(0, 0); out = toolOut();
+check('"how low can I go": the most discount and the lowest price', /The most discount that keeps the target is 8% \(down to R 460\.00\)\. This person's own limit is 5%: beyond that a supervisor approves/.test(out.items[0].verdict), out.items[0].verdict);
+R.d6 = await disc(10, 0, sup.idToken); out = toolOut();
+check('a supervisor gets the working: the cost, the target and where it comes from, the markup now and after', out.items[0].cost === 'R 200.00 excl. VAT' && out.items[0].targetMarkupPct === 100 && out.items[0].targetFrom === 'category' && out.items[0].markupNowPct === 117.4 && out.items[0].markupAfterPct === 95.7 && out.items[0].profitEachAfter === 'R 191.30 excl. VAT' && out.items[0].yourOwnLimitPct === 15 && /may see cost and markup/.test(out.rule), out.items[0]);
+R.d7 = await ask('[tool:check_discount {"item":"unicorn saddle","discountPct":10,"priceRands":0}]'); out = toolOut();
+check('a product that is not there: said so, not guessed', out.found === 0 && /No product matches/.test(out.say), out);
+await put('pos/retail/products/p_nocost', { name: 'Mystery Vase', sku: 'VASE', barcodes: [], category: 'Decor', type: 'stock', vatClass: 'standard', trackStock: true, costCents: 0, priceCents: 30000, hasVariants: false, archived: false, ...srv('BF') });
+R.d8 = await ask('[tool:check_discount {"item":"VASE","discountPct":3,"priceRands":0}]'); out = toolOut();
+check('no cost on the product: it cannot be checked, and says a manager should add it', /no cost price on this product/.test(out.items[0].verdict) && !out.items[0].lowestPrice, out.items[0]);
+R.lowCas = await ask('[tool:low_stock_by_supplier {}]'); out = toolOut();
+check('the low-stock list carries no costs for a cashier', out.lowItems >= 1 && !/unitCostCents|lineCents|totalCents|"total"/.test(JSON.stringify(out)) && /"suggestQty":10/.test(JSON.stringify(out)), JSON.stringify(out).slice(0, 400));
+
+// ---- a late order: what to tell the client
+const late = new Date(Date.now() - 4 * 86400000).toISOString().slice(0, 10);
+const soId = (await listColl('specialOrders'))[0].id;
+await patchAt('pos/retail/specialOrders/' + soId, { expectedAt: late });
+await put('pos/retail/serviceNotes/svx', { at: new Date().toISOString(), ym: new Date().toISOString().slice(0, 7), kind: 'complaint', reason: 'Late delivery', text: 'Client phoned twice about the couch', status: 'open', orderId: soId, orderColl: 'specialOrders', byName: 'Cathy', ...srv('BF', 'BF-BELL') });
+R.o1 = await ask('[tool:order_for_client {"query":"BF-SO-000001"}]'); out = toolOut();
+check('the order by its number: who, what, how late, what the client was told, the open complaint, and how to word it', R.o1.ok && out.found === 1 && out.orders[0].number === 'BF-SO-000001' && out.orders[0].clientFirstName === 'Thandi' && /4 days past the expected date/.test(out.orders[0].late) && out.orders[0].expected === late && out.orders[0].serviceNotes.openComplaints === 1 && /Client phoned twice/.test(out.orders[0].serviceNotes.latest[0]) && /Give a new date ONLY if one is in this data/.test(out.how) && /Service note/.test(out.next), out.orders && out.orders[0]);
+check('a cashier is told a balance is owed, not how much', out.orders[0].money === 'a balance is still owed' && !/R \d/.test(JSON.stringify(out.orders[0].money)), out.orders[0].money);
+R.o2 = await ask('[tool:order_for_client {"query":"thandi"}]', sup.idToken); out = toolOut();
+check('found by the client\'s name; a supervisor sees the amount', out.found === 1 && /^R 7,500\.00 still owed$/.test(out.orders[0].money), out.orders && out.orders[0].money);
+R.o3 = await ask('[tool:order_for_client {"query":"0825550101"}]'); out = toolOut();
+check('found by the phone number', out.found === 1 && out.orders[0].number === 'BF-SO-000001', out);
+R.o4 = await ask('[tool:order_for_client {"query":"ZZ-999"}]'); out = toolOut();
+check('no such order: said so', out.found === 0 && /No order at this store matches/.test(out.say), out);
+check('the model is told its two new jobs', /Fourth, discounts and prices/.test(mock.last().body.system[0].text) && /Fifth, client care/.test(mock.last().body.system[0].text) && /Discounts and the target markup/.test(mock.last().body.system[0].text));
+
 console.log(JSON.stringify({ fails, ...R }, null, 1).slice(0, 6000));
 console.log(fails.length ? fails.length + ' FAILED' : 'assist-api: all passed');
 await mock.close();

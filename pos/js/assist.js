@@ -20,7 +20,7 @@ function save() { try { sessionStorage.setItem(KEY, JSON.stringify(chat.slice(-3
 function fmt(t) {
   return esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/^[-•] (.*)$/gm, '• $1').replace(/\n/g, '<br>');
 }
-const STARTERS = ['What should I reorder?', 'Which orders need a call?', 'How is today going against last week?', 'How do I do a return without a receipt?'];
+const STARTERS = ['Can I give a discount on an item?', 'An order is late: what do I tell the client?', 'What should I reorder?', 'Which orders need a call?', 'How do I do a return without a receipt?'];
 
 function paint() {
   const log = document.getElementById('as-log'); if (!log) return;

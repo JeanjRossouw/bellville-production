@@ -65,6 +65,18 @@ One app for a group of retail companies ("companies"), each with its own stores,
 ## Admin
 - Companies (owner), Stores (owner: payment methods, receipt text, print agent), Registers, Devices (enrol a till), Staff (roles, stores, PINs), Settings per company (VAT rates by date, receipt texts, discount limits per role, cash variance limit, lay-by and custom-order terms, returns window and reasons, loyalty, Xero accounts, buying, the factory link, Shopify, idle minutes, PIN length, numbering block size).
 
+## Service (Sales → Service): the delivery schedule and the customer service log
+- Delivery schedule: every booked delivery and collection by day (overdue, today, tomorrow, the days ahead, delivered this week). Booking, dispatch and handing over are done on To do and Sales orders.
+- Log a note each time someone speaks to a client: Follow-up, Complaint (with what it is about), Query or Compliment; on an order (search by number or client) or just a client's name; when, how, what was said, and optionally a day to follow up. The person's name is stamped on it.
+- A complaint, or a note with a follow-up day, stays under Open until someone taps Resolved / Done and writes what was done. All notes: search and filter. Summary: complaints by reason and by where it was made, days to resolve. Export to Excel.
+- An order's own screen has a "Service note" button. A manager may delete a mistake.
+
+## Discounts and the target markup
+- Each role has its own discount limit (Admin → Settings → Discounts). Over it, the till asks for the PIN of a role that may.
+- Admin → Settings → Pricing: the target markup on cost for the company, and a different one for any product category. Markup = (selling price excl. VAT − cost) ÷ cost.
+- Ask the assistant "can I give 10% off on <item>?" or "how low can I go on <item>?": it checks the discount against the target and the person's own limit and gives the lowest price. Cashiers are told yes or no and the lowest price; supervisors and up also see the cost and the markup.
+- To give a discount: on the sale screen tap the line, then Discount (a percentage or a rand amount).
+
 ## Planning with the figures
 - Low stock: "available + on order" at or under the reorder point; the suggested order quantity is the product's reorder quantity, or enough to clear the point. Buying → New PO → Suggest from low stock.
 - Custom and sales orders: expected dates come from the lead time in Settings or the factory's due date; "Ready" means the customer can be called (WhatsApp update); "update to send" means a status changed and the customer has not been told.

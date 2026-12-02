@@ -58,7 +58,7 @@ export function startMockAnthropic(port = 8798) {
         }
         // after a tool round: a text answer that quotes the results, so a test can see what the tool returned
         const results = blocks.filter(b => b.type === 'tool_result');
-        if (results.length) return reply([{ type: 'text', text: 'Mock answer after tools: ' + results.map(r => (r.is_error ? 'ERROR ' : '') + String(r.content).slice(0, 400)).join(' | ') }], 'end_turn');
+        if (results.length) return reply([{ type: 'text', text: 'Mock answer after tools: ' + results.map(r => (r.is_error ? 'ERROR ' : '') + String(r.content).slice(0, 3000)).join(' | ') }], 'end_turn');
         const q = typeof lastUser.content === 'string' ? lastUser.content : blocks.map(b => b.text || '').join(' ');
         // "[tool:NAME {json}]" in the question: the mock calls that tool, the way the model would
         const m = /\[tool:(\w+)\s*(\{[\s\S]*\})?\]/.exec(q);
