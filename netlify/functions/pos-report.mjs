@@ -12,6 +12,7 @@
 import { json, Reject, clean, getDoc, query, loginOf, loadUser, inEntity, inStore, rank, bodyOf, withGroup } from './lib/pos.mjs';
 import { statementOf } from './lib/account.mjs';
 import { expectedBy } from '../../pos/js/layby-terms.js';
+import { rateOn, rateFor, vatIn } from '../../pos/js/money.js';
 
 const METHODS = ['cash', 'card', 'eft', 'qr', 'voucher', 'storeCredit', 'account', 'points', 'creditNote', 'layby', 'specialOrder'];
 const dayOf = (iso) => String(iso || '').slice(0, 10);
@@ -296,6 +297,57 @@ const actions = {
     const all = (k) => withOnline({ sales: sum(stores, s => s[k].sales), total: sum(stores, s => s[k].total), refunds: sum(stores, s => s[k].refunds), net: sum(stores, s => s[k].net), basket: sum(stores, s => s[k].sales) ? Math.round(sum(stores, s => s[k].total) / sum(stores, s => s[k].sales)) : 0,
       orders: sum(stores, s => s[k].orders), ordersTotal: sum(stores, s => s[k].ordersTotal), online: sum(stores, s => s[k].online), onlineTotal: sum(stores, s => s[k].onlineTotal) });
     return { ok: true, day: today, lastWeek, stores, all: { today: all('today'), lastWeek: all('lastWeek') } };
+  },
+  // Gross profit for the month so far, per company and together: for the owner (All businesses).
+  //   sales excl. VAT − the cost of what was sold. Till sales carry the cost as it was on the day (the line's own
+  //   snapshot); refunds are taken off with their cost put back; online (Shopify) orders, which write no till sale,
+  //   are counted from the order's lines at the products' cost now. Delivery fees are left out. A line with no cost
+  //   counts as all profit, so how many there are is said.
+  async profit(event, b) {
+    const w = await who(event, b);
+    if (w.user.role !== 'owner') throw new Reject(403, 'Profit across the businesses is for the owner.');
+    const now = new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10);
+    const month = /^\d{4}-\d{2}$/.test(b.month || '') ? b.month : now.slice(0, 7);
+    const from = month + '-01', last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    const to = month === now.slice(0, 7) ? now : last;
+    const ents = (await query('entities', [], 50)).filter(e => e.active !== false);
+    const online = (await query('specialOrders', range('openedAt', from, to), 5000)).filter(o => o.source === 'shopify' && o.status !== 'cancelled');
+    const rows = [];
+    for (const e of ents) {
+      const stores = await storesOf({ ...w, storeId: '' }, e.id);
+      const [sales, lines, notes, products, variants, settings] = await Promise.all([
+        perStore('sales', e.id, stores, 'clientCreatedAt', from, to), perStore('saleLines', e.id, stores, 'createdAt', from, to, 20000), perStore('creditNotes', e.id, stores, 'clientCreatedAt', from, to),
+        query('products', [{ field: 'entityId', value: e.id }], 5000), query('variants', [{ field: 'entityId', value: e.id }], 8000), getDoc('settings', e.id)]);
+      const ids = new Set(sales.map(s => s.id)), mine = lines.filter(l => ids.has(l.saleId));
+      const pById = new Map(products.map(p => [p.id, p])), vById = new Map(variants.map(v => [v.id, v]));
+      const costNow = (l) => { const v = l.variantId ? vById.get(l.variantId) : null, p = pById.get(l.productId); return Number((v && v.costCents != null ? v.costCents : (p || {}).costCents) || 0); };
+      // the till
+      let excl = sum(mine, l => (l.netCents || 0) - (l.vatCents || 0)), cost = sum(mine, l => (l.costCents || 0) * (l.qty || 0));
+      let noCost = mine.filter(l => !(l.costCents > 0) && (l.netCents || 0) > 0).length;
+      // refunds: the money back off, the goods' cost back on
+      let refundExcl = 0, refundCost = 0;
+      for (const n of notes) for (const l of n.lines || []) { refundExcl += (l.lineTotalCents || 0) - vatIn(l.lineTotalCents || 0, n.vatRateBp || 0); refundCost += costNow(l) * (l.qty || 0); }
+      // online orders
+      const entityRate = e.vatRegistered ? rateOn(((settings || {}).vat || {}).rates, to) : 0;
+      let onExcl = 0, onCost = 0, onOrders = 0;
+      for (const o of online.filter(o => o.entityId === e.id)) {
+        onOrders++;
+        for (const l of (o.lines || []).filter(l => !l.delivery && !/^delivery\b/i.test(String(l.name || '')))) {
+          const p = pById.get(l.productId), net = Number(l.netCents != null ? l.netCents : l.lineTotalCents) || 0;
+          const c = costNow(l) * (Number(l.qty) || 0);
+          onExcl += net - vatIn(net, rateFor((p || {}).vatClass || l.vatClass || 'standard', entityRate, !!e.vatRegistered)); onCost += c;
+          if (!(c > 0) && net > 0) noCost++;
+        }
+      }
+      const sold = excl + onExcl - refundExcl, cogs = cost + onCost - refundCost, gp = sold - cogs;
+      rows.push({ entityId: e.id, name: e.tradingName || e.legalName || e.id, soldExclCents: sold, costCents: cogs, profitCents: gp, profitPct: sold ? Math.round(gp / sold * 1000) / 10 : 0, markupPct: cogs > 0 ? Math.round(gp / cogs * 1000) / 10 : null,
+        tillExclCents: excl, onlineExclCents: onExcl, onlineOrders: onOrders, refundsExclCents: refundExcl, sales: sales.length, noCostLines: noCost });
+    }
+    rows.sort((x, y) => y.profitCents - x.profitCents);
+    const t = { soldExclCents: sum(rows, 'soldExclCents'), costCents: sum(rows, 'costCents'), profitCents: sum(rows, 'profitCents'), noCostLines: sum(rows, 'noCostLines') };
+    t.profitPct = t.soldExclCents ? Math.round(t.profitCents / t.soldExclCents * 1000) / 10 : 0;
+    t.markupPct = t.costCents > 0 ? Math.round(t.profitCents / t.costCents * 1000) / 10 : null;
+    return { ok: true, month, from, to, at: new Date().toISOString(), businesses: rows, total: t };
   }
 };
 

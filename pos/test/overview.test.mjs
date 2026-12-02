@@ -117,6 +117,10 @@ check('Sister Factory: the role shows no invoices', /Sister Factory/i.test(R.c2)
 R.all = await box(p, 'all');
 check('everything together today: R 750 + R 120 + R 8 500 = R 9 370 (the R 2 000 to the own shop left out), against R 400 + R 4 500 = R 4 900', /R 9,370\.00 ▲ 91%/.test(R.all) && /R 4,900\.00/.test(R.all), R.all);
 check('the note on what is left out', /left out here/.test(await txt(p, '[data-biz=all]')));
+await p.waitForFunction(() => { const el = document.querySelector('[data-biz=profit]'); return el && /All together|Business/.test(el.innerText); }, null, { timeout: 15000 }).catch(() => {});
+R.profit = await txt(p, '[data-biz=profit]');
+check('the month\'s gross profit: a row per shop company and all together, said to be before expenses', /Gross profit this month/i.test(R.profit) && /Sales excl\. VAT/i.test(R.profit) && /Cost of goods/i.test(R.profit) && /All together/.test(R.profit) && /Not rent, wages or other expenses/.test(R.profit), R.profit.slice(0, 400));
+if (process.env.SHOT_DIR) await p.locator('[data-biz=profit]').screenshot({ path: process.env.SHOT_DIR + '/profit-card.png' });
 R.feed = await txt(p, '.ov-feed');
 check('the feed: sales with store and cashier, refunds, invoices, credit notes, orders; not the void invoice, the cancelled order or last week’s sale before today’s', /Bellville Furniture · Durbanville Sale BF-s2 · Pieter R 300\.00/.test(R.feed) && /Refund BF-CN-000001 · Thandi −R 50\.00/.test(R.feed) && /Invoice INV-1 · Retail Co R 9,000\.00/.test(R.feed) && /Credit note CN-1/.test(R.feed) && /Order CP-1001 · Sofa × 2 · Retail Co order R 9,000\.00/i.test(R.feed) && /Order SF-1 · Bed/.test(R.feed) && /from your shop/.test(R.feed) && !/INV-3/.test(R.feed) && !/CP-1002/.test(R.feed) && !/BF-s5/.test(R.feed) && R.feed.indexOf('BF-s2') < R.feed.indexOf('BF-s3'), R.feed.slice(0, 900));
 check('the week and month boxes are there for each business', await p.locator('[data-period=week]').count() === 4 && await p.locator('[data-period=month]').count() === 4);
