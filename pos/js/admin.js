@@ -5,6 +5,7 @@
 import { setOne, patchOne, newId, nowIso } from './db.js';
 import * as auth from './auth.js';
 import { esc, toast, field, row, val, checks, empty } from './ui.js';
+import { pricingSettings } from './pricing-terms.js';
 
 export const PAYMENT_METHODS = [
   { key: 'cash', label: 'Cash' }, { key: 'card', label: 'Card' }, { key: 'eft', label: 'EFT' }, { key: 'qr', label: 'QR (SnapScan, Zapper)' },
@@ -194,6 +195,9 @@ export function settingsHtml(d) {
   const ent = mine.find(e => e.id === eid);
   const owner = auth.session.user.role === 'owner';
   const pct = (role) => (s.discounts && s.discounts.maxPctByRole && s.discounts.maxPctByRole[role]) ?? defaultSettings().discounts.maxPctByRole[role];
+  // the target markup, and this company's product categories (those in use, and any that still carry a target)
+  const pr = pricingSettings(s);
+  const cats = [...new Set([...(d.catalogue || []).filter(p => p.entityId === eid && !p.archived).map(p => String(p.category || '').trim()), ...Object.keys(pr.byCategory)].filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   return `<div class="page-head"><h1>Settings</h1>
       <div class="fld" style="margin:0;min-width:220px"><select id="se-entity">${mine.map(e => `<option value="${esc(e.id)}"${e.id === eid ? ' selected' : ''}>${esc(e.tradingName || e.legalName)}</option>`).join('')}</select></div></div>
     <div id="se-form" data-entity="${esc(eid)}">
@@ -213,6 +217,11 @@ export function settingsHtml(d) {
       <div class="card"><h2>Discounts: the most each role may give</h2>
         <div class="grid four">${['cashier', 'supervisor', 'manager', 'owner'].map(r => field(r[0].toUpperCase() + r.slice(1) + ' %', 'se-disc-' + r, { value: pct(r), type: 'number', min: 0, max: 100 })).join('')}</div>
         <p class="muted">More than that needs the PIN of a role that may.</p>
+      </div>
+      <div class="card" id="se-pricing"><h2>Pricing: the target markup</h2>
+        <p class="muted">The markup on cost the company wants to keep: (selling price excl. VAT − cost) ÷ cost. The assistant (the ? button) checks a discount against it and says the lowest price allowed. Cashiers are told yes or no and the lowest price, never the cost.</p>
+        ${field('Target markup % for the company (empty: no target)', 'se-pr-target', { value: pr.targetMarkupPct == null ? '' : pr.targetMarkupPct, type: 'number', min: 0, max: 2000, step: '0.1', placeholder: 'e.g. 60' })}
+        ${cats.length ? `<div class="fld"><span>A category's own target % (empty: the company's)</span><div class="pr-cats">${cats.map(c => `<label class="pr-cat"><span>${esc(c)}</span><input class="in-sm" type="number" min="0" max="2000" step="0.1" data-prcat="${esc(c)}" value="${pr.byCategory[c] == null ? '' : pr.byCategory[c]}" placeholder="${pr.targetMarkupPct == null ? '' : pr.targetMarkupPct}"></label>`).join('')}</div></div>` : '<p class="muted">Give products a category (Products) to set a different target for some of them.</p>'}
       </div>
       <div class="card"><h2>Cash</h2>
         ${field('Variance limit at close (R)', 'se-variance', { value: randsOf(s.cash.varianceLimitCents), inputmode: 'decimal' })}
@@ -290,6 +299,7 @@ export function settingsRead(w) {
   return {
     vat: { rates },
     receipt: { header: val(w, 'se-rhead'), footer: val(w, 'se-rfoot'), returnPolicy: val(w, 'se-policy') },
+    pricing: { targetMarkupPct: val(w, 'se-pr-target') === '' ? null : num('se-pr-target', 0, 2000, null), byCategory: Object.fromEntries([...w.querySelectorAll('[data-prcat]')].filter(x => x.value.trim() !== '' && Number.isFinite(Number(x.value)) && Number(x.value) >= 0).map(x => [x.dataset.prcat, Math.min(2000, Math.round(Number(x.value) * 10) / 10)])) },
     discounts: { maxPctByRole: { cashier: num('se-disc-cashier', 0, 100, 5), supervisor: num('se-disc-supervisor', 0, 100, 15), manager: num('se-disc-manager', 0, 100, 50), owner: num('se-disc-owner', 0, 100, 100) } },
     cash: { varianceLimitCents: centsOf(val(w, 'se-variance')) },
     layby: { minDepositPct: num('se-lb-dep', 0, 100, 20), termDays: num('se-lb-term', 7, 3650, 90), penaltyPct: num('se-lb-pen', 0, 1, 1), frequency: val(w, 'se-lb-freq') || 'monthly', reminderDays: num('se-lb-rem', 0, 60, 3) },

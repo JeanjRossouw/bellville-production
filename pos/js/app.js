@@ -358,7 +358,7 @@ function adminSubs() {
     { key: 'takeon', label: 'Take-on', show: false }   // the owner: the old system's customers, balances and stock
   ].filter(x => x.show || owner);
 }
-const adminData = () => ({ entities, stores, registers, users, devices, settings, editId, settingsEntity, demoOk: !entities.length });
+const adminData = () => ({ entities, stores, registers, users, devices, settings, editId, settingsEntity, catalogue, demoOk: !entities.length });
 const prData = () => ({ entities, stores, settings, products: catalogue, variants, suppliers, prEntity, prFilter });
 // the company whose products are on screen
 const prEntityId = () => { const t = document.querySelector('.pr-tbl'); if (t) return t.dataset.entity; const sel = document.getElementById('pr-entity'); if (sel) return sel.value; const mine = entities.filter(e => auth.inEntity(e.id)); return prEntity && mine.some(e => e.id === prEntity) ? prEntity : (mine[0] || {}).id || ''; };
