@@ -516,3 +516,36 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink-2); text
 .ov-split { font-size: 13px; margin-top: .15rem; }
 
 .fa-cats { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; max-height: 220px; overflow: auto; padding: .4rem 0; }
+
+/* ---- Sales → Service: the delivery schedule and the customer service log ---- */
+.sv-day table.tbl { width: 100%; table-layout: fixed; min-width: 860px; }
+.sv-day td:nth-child(1) { width: 120px; } .sv-day td:nth-child(2) { width: 24%; } .sv-day td:nth-child(3) { width: 17%; } .sv-day td:nth-child(5) { width: 150px; } .sv-day td:nth-child(6) { width: 220px; }
+#sv-order-q { width: 100%; font: inherit; font-size: 14px; padding: .6rem .8rem; border: 1px solid var(--line-2); border-radius: 4px; box-sizing: border-box; }
+.sv-day.late { border-left: 3px solid var(--red); }
+.sv-day h3 { margin-top: 0; }
+.sv-note { border-left: 3px solid var(--line-2); }
+.sv-note.complaint { border-left-color: var(--red); }
+.sv-note.due { border-left-color: #b45309; }
+.sv-top { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; }
+.sv-when { margin-left: auto; font-size: 12px; }
+.sv-order { margin-top: .5rem; }
+.sv-text { white-space: pre-wrap; margin: .6rem 0; }
+.sv-done { background: #f0f7f1; border-radius: 4px; padding: .5rem .7rem; margin: 0 0 .6rem; font-size: 13px; }
+.chip.sv-k-complaint { color: #fff; background: var(--red); border-color: var(--red); }
+.chip.sv-k-followup { color: #1d4ed8; border-color: #1d4ed8; }
+.chip.sv-k-query { color: #6d28d9; border-color: #6d28d9; }
+.chip.sv-k-compliment { color: #1f5f2f; border-color: #1f5f2f; }
+.sv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; margin-bottom: 1rem; }
+.sv-tile { border: 1px solid var(--line); border-radius: 4px; padding: .7rem .8rem; background: #fff; }
+.sv-tile span { display: block; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.sv-tile strong { font-size: 24px; }
+.sv-tile.bad strong { color: var(--red); } .sv-tile.good strong { color: #1f5f2f; }
+.sv-bar { display: grid; grid-template-columns: minmax(120px, 220px) 1fr 2.2rem; gap: .5rem; align-items: center; margin: .25rem 0; font-size: 13px; }
+.sv-bar i { background: #f1f0ec; border-radius: 3px; height: 14px; display: block; }
+.sv-bar b { display: block; height: 14px; border-radius: 3px; background: #111; }
+.sv-bar strong { text-align: right; }
+.sv-picked { display: flex; justify-content: space-between; gap: .5rem; align-items: center; background: #f6f5f1; border-radius: 4px; padding: .5rem .6rem; font-size: 13px; }
+.sv-hit { display: block; width: 100%; text-align: left; padding: .45rem .55rem; margin-top: .25rem; border: 1px solid var(--line); border-radius: 4px; background: #fafaf8; cursor: pointer; font: inherit; font-size: 13px; }
+.sv-hit:hover { border-color: #111; }
+.sv-earlier { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .5rem; font-size: 12.5px; }
+.sv-earlier p { margin: .35rem 0; }

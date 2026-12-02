@@ -97,6 +97,7 @@ function openSalesDetail(id) {
       ${o.factory && (o.factory.orders || []).length && SX_OPEN.includes(o.status) ? `<button class="btn" data-act="so-sales-sync" data-id="${esc(o.id)}">Check factory</button>` : ''}
       ${sup && factoryLinked() && !(o.factory && (o.factory.orders || []).length) && SX_OPEN.includes(o.status) ? `<button class="btn" data-act="so-sales-send" data-id="${esc(o.id)}">Send to factory</button>` : ''}
       <button class="btn${o.updateDue ? ' primary' : ''}" data-act="so-sales-update" data-id="${esc(o.id)}">${icon('user')} WhatsApp update</button>
+      <button class="btn ghost" data-act="sv-note" data-id="${esc(o.id)}" data-coll="salesOrders" title="Write down a follow-up or a complaint on this order (Sales → Service)">${icon('user')} Service note</button>
       ${sup && can('inProduction') ? `<button class="btn" data-act="so-sales-status" data-to="inProduction" data-id="${esc(o.id)}">In production</button>` : ''}
       ${sup && can('ready') ? `<button class="btn" data-act="so-sales-status" data-to="ready" data-id="${esc(o.id)}">Ready</button>` : ''}
       ${SX_OPEN.includes(o.status) ? `<button class="btn primary" data-act="so-sales-handover" data-id="${esc(o.id)}">${icon('truck')} Hand over</button>` : ''}
@@ -338,6 +339,7 @@ function openDetail(id) {
         ${o.status !== 'quoted' ? `<button class="btn${o.updateDue ? ' primary' : ''}" data-act="so-update" data-id="${esc(o.id)}">${icon('user')} WhatsApp update</button>` : ''}
         ${sup && OPEN.includes(o.status) ? `<button class="btn ghost" data-act="so-urgent" data-id="${esc(o.id)}">${isUrgent(o) ? 'Not urgent' : 'Mark urgent'}</button>` : ''}
         <button class="btn ghost" data-act="so-link" data-id="${esc(o.id)}">${icon('user')} Send the client their order page</button>
+        <button class="btn ghost" data-act="sv-note" data-id="${esc(o.id)}" data-coll="specialOrders" title="Write down a follow-up or a complaint on this order (Sales → Service)">${icon('user')} Service note</button>
         ${o.factory && (o.factory.orders || []).length && OPEN.includes(o.status) ? `<button class="btn" data-act="so-factory-sync" data-id="${esc(o.id)}">Check factory</button>` : ''}
         ${sup && factoryLinked() && !(o.factory && (o.factory.orders || []).length) && ['depositPaid', 'inProduction', 'ready'].includes(o.status) ? `<button class="btn" data-act="so-factory-send" data-id="${esc(o.id)}">Send to factory</button>` : ''}
         ${sup && canStatus('inProduction') ? `<button class="btn" data-act="so-status" data-to="inProduction" data-id="${esc(o.id)}">In production</button>` : ''}
