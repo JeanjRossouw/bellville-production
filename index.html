@@ -577,6 +577,7 @@
       <button id="portal-view-toggle" onclick="togglePortalView()" style="padding:0.35rem 1rem; background:#fff; color:#111; border:1px solid #fff; border-radius:4px; cursor:pointer; font-size:12px; font-weight:800">📅 Planner</button>
       <button id="portal-delivery-btn" onclick="setPortalView('delivery')" style="display:none; padding:0.35rem 1rem; background:#fff; color:#111; border:1px solid #fff; border-radius:4px; cursor:pointer; font-size:12px; font-weight:800">🚚 Delivery</button>
       <button id="portal-repairs-btn" onclick="setPortalView('repairs')" style="display:none; padding:0.35rem 1rem; background:#fff; color:#111; border:1px solid #fff; border-radius:4px; cursor:pointer; font-size:12px; font-weight:800">🔧 Repairs</button>
+      <button id="portal-service-btn" onclick="setPortalView('service')" title="Follow-ups and complaints: what every client was told, and what is still open" style="display:none; padding:0.35rem 1rem; background:#fff; color:#111; border:1px solid #fff; border-radius:4px; cursor:pointer; font-size:12px; font-weight:800">📞 Service</button>
       <button id="portal-print-planner" onclick="printPortalPlanner()" style="display:none; padding:0.35rem 1rem; background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.4); border-radius:4px; cursor:pointer; font-size:12px; font-weight:700">🖨️ Print planner</button>
       <button id="portal-bell" onclick="enableCommentNotifications()" title="Get a notification when a message arrives" style="display:none; padding:0.35rem 1rem; background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.4); border-radius:4px; cursor:pointer; font-size:12px; font-weight:700">🔔 Notify me</button>
       <button id="staff-portal-new" onclick="openNewOrder()" style="display:none; padding:0.35rem 1rem; background:#fff; color:#111; border:1px solid #fff; border-radius:4px; cursor:pointer; font-size:12px; font-weight:800">＋ New order</button>
@@ -9564,6 +9565,8 @@ ${_PRODUCTION_PRINT_STYLES}
     if (db) db.style.display = 'none';
     const rb = document.getElementById('portal-repairs-btn');
     if (rb) rb.style.display = 'none';
+    const svb = document.getElementById('portal-service-btn');
+    if (svb) svb.style.display = 'none';
     const nm = document.getElementById('builder-portal-name');
     if (nm) nm.innerHTML = _builderWordmarkHtml(BUILDER_MODE_NAME || 'Orders', 24, '#fff');
     document.title = (BUILDER_MODE_NAME || 'Manufacturer') + ' · Orders';
@@ -9593,6 +9596,8 @@ ${_PRODUCTION_PRINT_STYLES}
     if (db) db.style.display = 'inline-block';
     const rb = document.getElementById('portal-repairs-btn');
     if (rb) rb.style.display = 'inline-block';
+    const svb = document.getElementById('portal-service-btn');
+    if (svb) svb.style.display = 'inline-block';
     const nm = document.getElementById('builder-portal-name');
     if (nm) nm.innerHTML = _builderWordmarkHtml('Bellville Furniture', 22, '#fff');
     document.title = 'Bellville · Orders';
@@ -9921,7 +9926,10 @@ ${_PRODUCTION_PRINT_STYLES}
     if (dbtn) { const n = _deliveryGroups().toSchedule.length; dbtn.textContent = '🚚 Delivery' + (n ? ' (' + n + ')' : ''); }
     const rbtn = document.getElementById('portal-repairs-btn');
     if (rbtn) { const n = _repairGroups().toSchedule.length; rbtn.textContent = '🔧 Repairs' + (n ? ' (' + n + ')' : ''); }
+    const svbtn = document.getElementById('portal-service-btn');
+    if (svbtn) { const n = _serviceOpenCount(); svbtn.textContent = '📞 Service' + (n ? ' (' + n + ')' : ''); }
     if (_portalView === 'delivery' || _portalView === 'repairs') { const t = document.getElementById('portal-supplier-tabs'); if (t) t.style.display = 'none'; }
+    if (_portalView === 'service') { renderServicePortal(); return; }
     if (_portalView === 'delivery') { renderDeliveryPortal(); return; }
     if (_portalView === 'repairs') { renderRepairsPortal(); return; }
     const everyRow = _staffPortalOrders();
@@ -9960,6 +9968,7 @@ ${_PRODUCTION_PRINT_STYLES}
           <button onclick="builderPortalPrintCard('${_escape(o.id)}')" title="Print this order's job card" style="padding:7px 12px; border-radius:999px; border:1.5px solid #111; background:#fafaf9; color:#111; font-weight:700; font-size:12.5px; cursor:pointer">🖨️ Job card</button>
           ${o.customSize ? `<button onclick="sendSizeConfirmation('${_escape(o.id)}')" title="Send the client the drawing to confirm" style="padding:7px 12px; border-radius:999px; border:1.5px solid #7c3aed; background:#f5f3ff; color:#5b21b6; font-weight:700; font-size:12.5px; cursor:pointer">📤 Size to client</button>` : ''}
           <button onclick="openClientUpdate('${_escape(o.id)}')" title="Tell the client where their order is: pick the message, read it, send it on WhatsApp" style="padding:7px 12px; border-radius:999px; border:1.5px solid #25d366; background:${o.phone ? '#25d366' : '#f0fdf4'}; color:${o.phone ? '#fff' : '#166534'}; font-weight:800; font-size:12.5px; cursor:pointer">📱 Update client</button>
+          <button onclick="openServiceNote('${_escape(o.id)}')" title="Write down a follow-up or a complaint on this order" style="padding:7px 12px; border-radius:999px; border:1.5px solid #1d4ed8; background:#eff6ff; color:#1e3a8a; font-weight:700; font-size:12.5px; cursor:pointer">📞 Service note</button>
           <button onclick="openNewOrder('${_escape(o.id)}')" title="Edit this order" style="padding:7px 12px; border-radius:999px; border:1.5px solid #d6d3d1; background:#fafaf9; color:#111; font-weight:700; font-size:12.5px; cursor:pointer">✏️ Edit</button>
           ${!o.builderDone && o.builder && o.builder !== TO_ALLOCATE ? `<button onclick="builderPortalMarkDone('${_escape(o.id)}')" title="Mark it done for ${_escape(o.builder)}: it moves to the Delivery list" style="padding:7px 12px; border-radius:999px; border:1.5px solid #16a34a; background:#f0fdf4; color:#166534; font-weight:800; font-size:12.5px; cursor:pointer">✓ Mark done</button>` : ''}
           <button onclick="staffPortalDeleteOrder('${_escape(o.id)}')" title="Delete this order" style="padding:7px 12px; border-radius:999px; border:1.5px solid #fca5a5; background:#fef2f2; color:#991b1b; font-weight:700; font-size:12.5px; cursor:pointer">🗑</button>
@@ -9970,6 +9979,7 @@ ${_PRODUCTION_PRINT_STYLES}
           </span>
         </div>
         ${o.phone ? `<div style="margin-top:8px">${_clientUpdateLine(o)}</div>` : ''}
+        ${_serviceChipHtml(o) ? `<div style="margin-top:6px">${_serviceChipHtml(o)}</div>` : ''}
         <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-top:10px; font-size:12px">
           ${fabChip}
           ${o.source === 'retailpos' && !o.fabric ? '' : `<label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; font-weight:600; color:${fabReceived ? '#166534' : '#b45309'}">
@@ -9999,6 +10009,304 @@ ${_PRODUCTION_PRINT_STYLES}
     _afterThreadRender(rows.map(r => r.o));
   }
   window.renderStaffPortal = renderStaffPortal;
+
+  // ===== 📞 SERVICE (staff) — every follow-up and complaint, on the record =====
+  // The customer service log: whoever speaks to a client writes down what was said, against the order, with the
+  // date and time and their own name. A complaint stays open until someone says how it was sorted out; any note
+  // can carry the day to call again. Everyone on the staff portal sees it, and the summary shows what goes wrong most.
+  //   data[biz].service = [{ id, at (when it happened), loggedAt, by, kind, how, reason, text, orderId, invoice,
+  //                          product, customer, phone, supplier, status ('open' | 'done' | ''), followUpOn,
+  //                          resolvedAt, resolvedBy, resolution }]
+  // Kept beside the orders (not on them), so the record outlives an order that is deleted.
+  const SERVICE_KINDS = [['followup', '📞 Follow-up', '#1d4ed8'], ['complaint', '⚠️ Complaint', '#b91c1c'], ['query', '❓ Query', '#7c3aed'], ['compliment', '👍 Compliment', '#15803d']];
+  const SERVICE_HOW = ['Call', 'WhatsApp', 'Email', 'In person', 'Other'];
+  const SERVICE_REASONS = ['Late delivery', 'Damaged or faulty', 'Wrong item or size', 'Fabric or colour', 'Poor communication', 'Driver or delivery', 'Price or payment', 'Other'];
+  const SERVICE_BIZ = ['bellville', 'pinkfoot', 'repticube'];
+  const SERVICE_TAGS = { bellville: 'Bellville', pinkfoot: 'PinkFoot', repticube: 'ReptiCube' };
+  let _serviceTab = 'open', _serviceKind = '', _serviceDays = 90;
+  let _svc = { kind: 'followup', orderId: '', biz: 'bellville' };
+  function _serviceAll() {
+    const out = [];
+    SERVICE_BIZ.forEach(b => (((data[b] || {}).service) || []).forEach(n => { if (n && n.id) out.push({ n: n, biz: b }); }));
+    return out;
+  }
+  function _serviceFind(id) { return _serviceAll().find(r => r.n.id === id) || null; }
+  function _serviceKindOf(k) { return SERVICE_KINDS.find(x => x[0] === k) || SERVICE_KINDS[0]; }
+  function _serviceWhen(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-ZA', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  function _serviceDaysSince(iso) { const t = Date.parse(iso); return isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 86400000)); }
+  function _serviceDue(n) { return n.status === 'open' && !!n.followUpOn && n.followUpOn <= _todayIso(); }
+  function _serviceOpenCount() { return _serviceAll().filter(r => r.n.status === 'open').length; }
+  // on an order's card: how many notes, how many still open; a tap shows them
+  function _serviceChipHtml(o) {
+    if (!o || !o.id) return '';
+    const mine = _serviceAll().filter(r => r.n.orderId === o.id);
+    if (!mine.length) return '';
+    const open = mine.filter(r => r.n.status === 'open').length;
+    return '<span onclick="serviceShowOrder(\'' + _jsq(o.id) + '\')" title="Show the service notes on this order" style="cursor:pointer; background:' + (open ? '#fee2e2' : '#e0e7ff') + '; color:' + (open ? '#991b1b' : '#3730a3') + '; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:800; white-space:nowrap">📞 ' + mine.length + ' service note' + (mine.length === 1 ? '' : 's') + (open ? ' · ' + open + ' open' : '') + '</span>';
+  }
+  function serviceShowOrder(orderId) {
+    const o = _findOrderAnyBiz(orderId);
+    const s = document.getElementById('portal-search');
+    if (s && o) s.value = String(o.invoice || o.id);
+    _serviceTab = 'all'; _serviceKind = '';
+    setPortalView('service');
+  }
+  window.serviceShowOrder = serviceShowOrder;
+  function setServiceTab(t) { _serviceTab = t; renderServicePortal(); }
+  function setServiceKind(k) { _serviceKind = k; renderServicePortal(); }
+  function setServiceDays(d) { _serviceDays = parseInt(d, 10) || 90; renderServicePortal(); }
+  window.setServiceTab = setServiceTab; window.setServiceKind = setServiceKind; window.setServiceDays = setServiceDays;
+
+  function _serviceCard(r) {
+    const n = r.n, k = _serviceKindOf(n.kind), digits = _waDigits(n.phone);
+    const open = n.status === 'open', due = _serviceDue(n);
+    const btn = (onclick, label, style) => '<button onclick="' + onclick + '" style="padding:6px 11px; border-radius:999px; font-weight:700; font-size:12px; cursor:pointer; ' + style + '">' + label + '</button>';
+    let actions = '';
+    if (open) actions += btn('serviceResolve(\'' + _jsq(n.id) + '\')', n.kind === 'complaint' ? '✓ Resolved' : '✓ Done', 'border:1.5px solid #16a34a; background:#16a34a; color:#fff');
+    else if (n.status === 'done') actions += btn('serviceReopen(\'' + _jsq(n.id) + '\')', '↩ Open again', 'border:1.5px solid #d6d3d1; background:#fff; color:#111');
+    actions += btn('openServiceNote(\'' + _jsq(n.orderId || '') + '\', \'followup\', \'' + _jsq(n.id) + '\')', '＋ Add a note', 'border:1.5px solid #111; background:#fafaf9; color:#111');
+    if (digits) actions += '<a href="https://wa.me/' + digits + '" target="_blank" rel="noopener" style="padding:6px 11px; border-radius:999px; font-weight:700; font-size:12px; border:1.5px solid #25d366; background:#f0fdf4; color:#166534; text-decoration:none">📱 WhatsApp</a>';
+    if (typeof currentRole !== 'undefined' && currentRole === 'admin') actions += btn('serviceDelete(\'' + _jsq(n.id) + '\')', '🗑', 'border:1.5px solid #fca5a5; background:#fef2f2; color:#991b1b');
+    return '<div style="background:#fff; border-radius:12px; padding:12px 14px; margin-bottom:10px; box-shadow:0 1px 3px rgba(0,0,0,0.07); border-left:4px solid ' + (open ? (n.kind === 'complaint' ? '#b91c1c' : '#f59e0b') : k[2]) + '">'
+      + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center">'
+      + '<span style="background:' + k[2] + '; color:#fff; padding:2px 10px; border-radius:999px; font-size:11px; font-weight:800">' + k[1] + '</span>'
+      + (n.reason ? '<span style="background:#fee2e2; color:#991b1b; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:800">' + _escape(n.reason) + '</span>' : '')
+      + (open && n.kind === 'complaint' ? '<span style="background:#fef3c7; color:#92400e; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:800">Open ' + _serviceDaysSince(n.at) + ' day' + (_serviceDaysSince(n.at) === 1 ? '' : 's') + '</span>' : '')
+      + (open && n.followUpOn ? '<span style="background:' + (due ? '#fee2e2' : '#dbeafe') + '; color:' + (due ? '#991b1b' : '#1e40af') + '; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:800">' + (due ? '⏰ Follow up now (' : '📅 Follow up ') + _escape(n.followUpOn) + (due ? ')' : '') + '</span>' : '')
+      + (n.status === 'done' ? '<span style="background:#dcfce7; color:#166534; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:800">✓ ' + (n.kind === 'complaint' ? 'Resolved' : 'Done') + '</span>' : '')
+      + '<span style="font-size:12px; color:#57534e; margin-left:auto">🕒 ' + _escape(_serviceWhen(n.at)) + ' · ' + _escape(n.by || '') + (n.how ? ' · ' + _escape(n.how) : '') + '</span></div>'
+      + '<div style="font-size:14px; font-weight:800; margin-top:6px">' + (n.invoice ? '#' + _escape(n.invoice) + (n.product ? ' — ' + _escape(n.product) : '') : 'No order') + ' <span style="background:#e7e5e4; border-radius:999px; padding:1px 8px; font-size:10px; font-weight:700; vertical-align:middle">' + SERVICE_TAGS[r.biz] + '</span></div>'
+      + '<div style="font-size:12px; color:#44403c; margin-top:2px">' + (n.customer ? '👤 ' + _escape(n.customer) : '') + (n.phone ? ' · 📱 ' + _escape(n.phone) : '') + (n.supplier ? ' · 🏭 ' + _escape(n.supplier) : '') + '</div>'
+      + '<div style="font-size:13px; margin-top:8px; white-space:pre-wrap">' + _escape(n.text || '') + '</div>'
+      + (n.status === 'done' ? '<div style="font-size:12px; margin-top:8px; padding:8px 10px; background:#f0fdf4; border-radius:8px; color:#14532d"><strong>' + (n.kind === 'complaint' ? 'How it was sorted out' : 'Done') + ':</strong> ' + _escape(n.resolution || '') + '<br><span style="color:#57534e">' + _escape(_serviceWhen(n.resolvedAt)) + ' · ' + _escape(n.resolvedBy || '') + '</span></div>' : '')
+      + '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px">' + actions + '</div></div>';
+  }
+
+  function renderServicePortal() {
+    const host = document.getElementById('builder-portal-content');
+    if (!host) return;
+    const tabsHost = document.getElementById('portal-supplier-tabs'); if (tabsHost) tabsHost.style.display = 'none';
+    const all = _serviceAll();
+    const q = _portalQuery();
+    const hit = (r) => !q || [r.n.invoice, r.n.customer, r.n.phone, r.n.product, r.n.text, r.n.reason, r.n.by, r.n.resolution, r.n.supplier].some(v => String(v || '').toLowerCase().includes(q));
+    const open = all.filter(r => r.n.status === 'open');
+    const dueN = open.filter(r => _serviceDue(r.n)).length;
+    const cnt = document.getElementById('builder-portal-count');
+    if (cnt) cnt.textContent = open.length + ' open' + (dueN ? ' · ' + dueN + ' to follow up now' : '') + ' · ' + all.length + ' note' + (all.length === 1 ? '' : 's') + ' on record';
+    const tab = (key, label, color) => '<button onclick="setServiceTab(\'' + key + '\')" style="padding:8px 14px; border-radius:999px; border:1.5px solid ' + color + '; background:' + (_serviceTab === key ? color : '#fff') + '; color:' + (_serviceTab === key ? '#fff' : color) + '; font-weight:800; font-size:12px; cursor:pointer">' + label + '</button>';
+    let html = '<div style="color:#1c1917">';
+    html += '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center">'
+      + '<button onclick="openServiceNote()" style="padding:9px 16px; border-radius:999px; border:none; background:#111; color:#fff; font-weight:800; font-size:13px; cursor:pointer">＋ Log a note</button>'
+      + tab('open', '🔴 Open (' + open.length + ')', '#b91c1c') + tab('all', '📋 All notes (' + all.length + ')', '#1d4ed8') + tab('summary', '📊 Summary', '#4f46e5')
+      + '<button onclick="serviceExport()" title="Every note as a spreadsheet" style="padding:8px 14px; border-radius:999px; border:1.5px solid #d6d3d1; background:#fff; color:#111; font-weight:700; font-size:12px; cursor:pointer; margin-left:auto">⬇️ Export to Excel</button></div>';
+    if (_serviceTab === 'open') {
+      const rows = open.filter(hit).sort((a, b) => (_serviceDue(b.n) ? 1 : 0) - (_serviceDue(a.n) ? 1 : 0) || String(a.n.at).localeCompare(String(b.n.at)));
+      html += '<div style="font-size:12px; color:#57534e; margin-bottom:8px">Complaints that are not sorted out yet, and notes with a day to follow up. The oldest are first; a follow-up that is due is at the top.</div>';
+      html += rows.length ? rows.map(_serviceCard).join('') : '<div style="background:#fff; border-radius:14px; padding:2rem; text-align:center; color:#78716c; box-shadow:0 1px 3px rgba(0,0,0,0.07)">' + (q ? 'Nothing open matches your search.' : 'Nothing open: every complaint is resolved and no follow-up is waiting.') + '</div>';
+    } else if (_serviceTab === 'all') {
+      const chip = (k, label) => '<button onclick="setServiceKind(\'' + k + '\')" style="padding:5px 11px; border-radius:999px; border:1.5px solid ' + (_serviceKind === k ? '#111' : '#d6d3d1') + '; background:' + (_serviceKind === k ? '#111' : '#fff') + '; color:' + (_serviceKind === k ? '#fff' : '#111') + '; font-weight:700; font-size:12px; cursor:pointer">' + label + '</button>';
+      html += '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px">' + chip('', 'Everything') + SERVICE_KINDS.map(k => chip(k[0], k[1])).join('') + '</div>';
+      const rows = all.filter(r => (!_serviceKind || r.n.kind === _serviceKind) && hit(r)).sort((a, b) => String(b.n.at).localeCompare(String(a.n.at)));
+      html += rows.length ? rows.slice(0, 200).map(_serviceCard).join('') + (rows.length > 200 ? '<div style="font-size:12px; color:#78716c; text-align:center">Showing the newest 200 of ' + rows.length + ': search to narrow it, or export for all.</div>' : '')
+        : '<div style="background:#fff; border-radius:14px; padding:2rem; text-align:center; color:#78716c; box-shadow:0 1px 3px rgba(0,0,0,0.07)">' + (q || _serviceKind ? 'No notes match.' : 'No notes yet. Use ＋ Log a note each time you speak to a client.') + '</div>';
+    } else {
+      html += _serviceSummaryHtml(all);
+    }
+    host.innerHTML = html + '</div>';
+  }
+  window.renderServicePortal = renderServicePortal;
+
+  // what goes wrong most, over the last N days
+  function _serviceSummaryHtml(all) {
+    const since = Date.now() - _serviceDays * 86400000;
+    const rows = all.filter(r => (Date.parse(r.n.at) || 0) >= since);
+    const complaints = rows.filter(r => r.n.kind === 'complaint');
+    const count = (list, keyOf) => { const m = {}; list.forEach(r => { const k = keyOf(r) || 'Not said'; m[k] = (m[k] || 0) + 1; }); return Object.keys(m).map(k => [k, m[k]]).sort((a, b) => b[1] - a[1]); };
+    const bars = (pairs, color) => { const max = pairs.reduce((m, p) => Math.max(m, p[1]), 1); return pairs.length ? pairs.map(p => '<div style="display:flex; align-items:center; gap:8px; margin:4px 0; font-size:13px"><div style="width:170px; flex:none">' + _escape(p[0]) + '</div><div style="flex:1; background:#f5f5f4; border-radius:6px; height:18px"><div style="width:' + Math.round(p[1] / max * 100) + '%; background:' + color + '; height:18px; border-radius:6px"></div></div><div style="width:34px; text-align:right; font-weight:800">' + p[1] + '</div></div>').join('') : '<div style="font-size:12px; color:#a8a29e">None in this period.</div>'; };
+    const resolved = complaints.filter(r => r.n.status === 'done' && r.n.resolvedAt);
+    const avg = resolved.length ? (resolved.reduce((s, r) => s + Math.max(0, (Date.parse(r.n.resolvedAt) - Date.parse(r.n.at)) / 86400000), 0) / resolved.length) : null;
+    const openNow = all.filter(r => r.n.kind === 'complaint' && r.n.status === 'open').length;
+    const repeat = count(complaints, r => r.n.customer || r.n.phone).filter(p => p[1] > 1 && p[0] !== 'Not said');
+    const tile = (label, value, color) => '<div style="flex:1; min-width:130px; background:#fff; border-radius:12px; padding:12px 14px; box-shadow:0 1px 3px rgba(0,0,0,0.07)"><div style="font-size:11px; color:#78716c; text-transform:uppercase; letter-spacing:0.06em">' + label + '</div><div style="font-size:24px; font-weight:900; color:' + color + '">' + value + '</div></div>';
+    const card = (title, inner) => '<div style="background:#fff; border-radius:12px; padding:12px 14px; margin-top:10px; box-shadow:0 1px 3px rgba(0,0,0,0.07)"><div style="font-size:13px; font-weight:800; margin-bottom:6px">' + title + '</div>' + inner + '</div>';
+    const sel = '<select onchange="setServiceDays(this.value)" style="padding:6px 8px; border-radius:8px; border:1px solid #d6d3d1; font-size:12px">' + [[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last 12 months']].map(o => '<option value="' + o[0] + '"' + (o[0] === _serviceDays ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
+    return '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px"><div style="font-size:12px; color:#57534e">What clients told us, and where it goes wrong most.</div>' + sel + '</div>'
+      + '<div style="display:flex; gap:10px; flex-wrap:wrap">'
+      + tile('Notes', rows.length, '#111') + tile('Complaints', complaints.length, '#b91c1c') + tile('Still open now', openNow, openNow ? '#b91c1c' : '#15803d')
+      + tile('Days to resolve', avg == null ? '—' : (Math.round(avg * 10) / 10), '#1d4ed8') + tile('Compliments', rows.filter(r => r.n.kind === 'compliment').length, '#15803d') + '</div>'
+      + card('Complaints by reason', bars(count(complaints, r => r.n.reason), '#b91c1c'))
+      + card('Complaints by supplier', bars(count(complaints, r => r.n.supplier || 'Made in-house / no order'), '#b45309'))
+      + card('Complaints by business', bars(count(complaints, r => SERVICE_TAGS[r.biz]), '#4f46e5'))
+      + card('Notes by type', bars(count(rows, r => _serviceKindOf(r.n.kind)[1]), '#1d4ed8'))
+      + card('Who logged them', bars(count(rows, r => r.n.by), '#57534e'))
+      + (repeat.length ? card('Clients with more than one complaint', bars(repeat, '#b91c1c')) : '');
+  }
+
+  // ---- the form: what was said, by whom it was written, when, on which order ----
+  function openServiceNote(orderId, presetKind, fromNoteId) {
+    if (typeof currentRole !== 'undefined' && currentRole === 'manufacturer') return;
+    let md = document.getElementById('service-modal');
+    if (!md) {
+      md = document.createElement('div'); md.id = 'service-modal';
+      md.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:9700; align-items:flex-start; justify-content:center; padding:1rem; overflow:auto';
+      document.body.appendChild(md);
+    }
+    const o = orderId ? _findOrderAnyBiz(orderId) : null;
+    const from = fromNoteId ? _serviceFind(fromNoteId) : null;
+    _svc = { kind: SERVICE_KINDS.some(k => k[0] === presetKind) ? presetKind : 'followup', orderId: o ? o.id : '', biz: o ? (_bizOfOrder(o.id) || 'bellville') : (from ? from.biz : 'bellville') };
+    const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    const inp = 'width:100%; padding:9px; border:1px solid #d6d3d1; border-radius:8px; font-size:14px; font-family:inherit; box-sizing:border-box';
+    const lab = (t) => '<div style="font-size:11px; font-weight:800; color:#57534e; text-transform:uppercase; letter-spacing:0.06em; margin:10px 0 4px">' + t + '</div>';
+    md.innerHTML = '<div style="background:#fff; color:#1c1917; border-radius:14px; padding:1.25rem; width:min(560px, 100%); margin:1rem 0">'
+      + '<div style="display:flex; justify-content:space-between; align-items:center"><div style="font-size:18px; font-weight:800">📞 Service note</div><button onclick="closeServiceNote()" style="border:none; background:none; font-size:22px; cursor:pointer">✕</button></div>'
+      + '<div style="font-size:12px; color:#78716c">Kept on the record with your name. Everyone on the staff portal can see it.</div>'
+      + lab('What kind') + '<div id="svc-kinds" style="display:flex; gap:6px; flex-wrap:wrap"></div>'
+      + lab('Order') + '<div id="svc-order"></div>'
+      + '<div style="display:flex; gap:8px; flex-wrap:wrap"><div style="flex:1; min-width:150px">' + lab('Client') + '<input id="svc-customer" style="' + inp + '" value="' + _escape((o && o.customer) || (from && from.n.customer) || '') + '"></div>'
+      + '<div style="flex:1; min-width:150px">' + lab('Phone') + '<input id="svc-phone" style="' + inp + '" value="' + _escape((o && o.phone) || (from && from.n.phone) || '') + '"></div></div>'
+      + '<div style="display:flex; gap:8px; flex-wrap:wrap"><div style="flex:1; min-width:150px">' + lab('When') + '<input id="svc-when" type="datetime-local" style="' + inp + '" value="' + d.toISOString().slice(0, 16) + '"></div>'
+      + '<div style="flex:1; min-width:150px">' + lab('How') + '<select id="svc-how" style="' + inp + '">' + SERVICE_HOW.map(h => '<option>' + h + '</option>').join('') + '</select></div></div>'
+      + '<div id="svc-reason-row" style="display:none">' + lab('What the complaint is about') + '<select id="svc-reason" style="' + inp + '">' + SERVICE_REASONS.map(h => '<option>' + h + '</option>').join('') + '</select></div>'
+      + lab('What was said, and what you told the client') + '<textarea id="svc-text" rows="4" style="' + inp + '" placeholder="e.g. Called to say the couch is ready Friday. Client asked for delivery after 2pm."></textarea>'
+      + lab('Follow up again on (leave empty if nothing more to do)') + '<input id="svc-next" type="date" style="' + inp + '">'
+      + '<div id="svc-status" style="font-size:12px; color:#b91c1c; min-height:18px; margin-top:8px"></div>'
+      + '<div style="display:flex; gap:8px; justify-content:flex-end"><button onclick="closeServiceNote()" style="padding:10px 16px; border-radius:10px; border:1px solid #d6d3d1; background:#fff; font-weight:700; cursor:pointer">Cancel</button>'
+      + '<button onclick="saveServiceNote()" style="padding:10px 18px; border-radius:10px; border:none; background:#111; color:#fff; font-weight:800; cursor:pointer">Save note</button></div>'
+      + '<div id="svc-earlier"></div></div>';
+    _servicePaintKinds(); _servicePaintOrder();
+    md.style.display = 'flex';
+    setTimeout(() => { const f = document.getElementById(_svc.orderId || from ? 'svc-text' : 'svc-order-q'); if (f) f.focus(); }, 50);
+  }
+  function closeServiceNote() { const md = document.getElementById('service-modal'); if (md) md.style.display = 'none'; }
+  function serviceSetKind(k) { _svc.kind = k; _servicePaintKinds(); }
+  function _servicePaintKinds() {
+    const host = document.getElementById('svc-kinds'); if (!host) return;
+    host.innerHTML = SERVICE_KINDS.map(k => '<button type="button" onclick="serviceSetKind(\'' + k[0] + '\')" style="padding:8px 13px; border-radius:999px; border:1.5px solid ' + k[2] + '; background:' + (_svc.kind === k[0] ? k[2] : '#fff') + '; color:' + (_svc.kind === k[0] ? '#fff' : k[2]) + '; font-weight:800; font-size:13px; cursor:pointer">' + k[1] + '</button>').join('');
+    const rr = document.getElementById('svc-reason-row'); if (rr) rr.style.display = _svc.kind === 'complaint' ? 'block' : 'none';
+  }
+  // the order: chosen (shown with its earlier notes), or a search over every order of the three businesses
+  function _servicePaintOrder() {
+    const host = document.getElementById('svc-order'); if (!host) return;
+    const o = _svc.orderId ? _findOrderAnyBiz(_svc.orderId) : null;
+    const earlier = document.getElementById('svc-earlier');
+    if (o) {
+      host.innerHTML = '<div style="display:flex; justify-content:space-between; gap:8px; align-items:center; background:#f5f5f4; border-radius:8px; padding:8px 10px"><div style="font-size:13px"><strong>#' + _escape(o.invoice || o.id) + '</strong> — ' + _escape(o.product || '') + ' <span style="background:#e7e5e4; border-radius:999px; padding:1px 8px; font-size:10px; font-weight:700">' + SERVICE_TAGS[_svc.biz] + '</span>'
+        + '<div style="font-size:11px; color:#57534e">' + (o.builder ? '🏭 ' + _escape(o.builder) + ' · ' : '') + (o.dueDate ? 'due ' + _escape(o.dueDate) + ' · ' : '') + (o.deliveryScheduled ? 'delivery ' + _escape(o.deliveryScheduled) + ' · ' : '') + _escape(o.status || '') + '</div></div>'
+        + '<button type="button" onclick="serviceClearOrder()" style="border:1px solid #d6d3d1; background:#fff; border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer">Change</button></div>';
+      const mine = _serviceAll().filter(r => r.n.orderId === o.id).sort((a, b) => String(b.n.at).localeCompare(String(a.n.at)));
+      if (earlier) earlier.innerHTML = mine.length ? '<div style="border-top:1px solid #e7e5e4; margin-top:14px; padding-top:10px"><div style="font-size:11px; font-weight:800; color:#57534e; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:6px">Earlier notes on this order (' + mine.length + ')</div>'
+        + mine.slice(0, 8).map(r => '<div style="font-size:12px; margin-bottom:6px"><strong>' + _serviceKindOf(r.n.kind)[1] + '</strong> <span style="color:#78716c">' + _escape(_serviceWhen(r.n.at)) + ' · ' + _escape(r.n.by || '') + (r.n.status === 'open' ? ' · <span style="color:#b91c1c; font-weight:800">open</span>' : '') + '</span><br>' + _escape(r.n.text || '') + '</div>').join('') + '</div>' : '';
+    } else {
+      host.innerHTML = '<input id="svc-order-q" oninput="serviceOrderSearch()" placeholder="Type the order number, client or product…" style="width:100%; padding:9px; border:1px solid #d6d3d1; border-radius:8px; font-size:14px; box-sizing:border-box"><div id="svc-order-hits" style="margin-top:4px"></div>'
+        + '<div style="display:flex; gap:8px; align-items:center; margin-top:6px; font-size:12px; color:#57534e">No order (a general call)? It is filed under <select id="svc-biz" style="padding:4px 6px; border:1px solid #d6d3d1; border-radius:6px; font-size:12px">' + SERVICE_BIZ.map(b => '<option value="' + b + '"' + (b === _svc.biz ? ' selected' : '') + '>' + SERVICE_TAGS[b] + '</option>').join('') + '</select></div>';
+      if (earlier) earlier.innerHTML = '';
+    }
+  }
+  function serviceOrderSearch() {
+    const q = String((document.getElementById('svc-order-q') || {}).value || '').trim().toLowerCase();
+    const host = document.getElementById('svc-order-hits'); if (!host) return;
+    if (q.length < 2) { host.innerHTML = ''; return; }
+    const hits = [];
+    SERVICE_BIZ.forEach(b => ((data[b] && data[b].orders) || []).forEach(o => { if (o && o.id && [o.invoice, o.id, o.customer, o.product, o.phone].some(v => String(v || '').toLowerCase().includes(q))) hits.push({ o: o, biz: b }); }));
+    hits.sort((a, b) => String(b.o.orderDate || '').localeCompare(String(a.o.orderDate || '')));
+    host.innerHTML = hits.length ? hits.slice(0, 8).map(h => '<button type="button" onclick="servicePickOrder(\'' + _jsq(h.o.id) + '\')" style="display:block; width:100%; text-align:left; padding:7px 9px; margin-bottom:3px; border:1px solid #e7e5e4; border-radius:8px; background:#fafaf9; cursor:pointer; font-size:12.5px"><strong>#' + _escape(h.o.invoice || h.o.id) + '</strong> — ' + _escape(h.o.product || '') + ' · 👤 ' + _escape(h.o.customer || '') + ' <span style="background:#e7e5e4; border-radius:999px; padding:1px 8px; font-size:10px; font-weight:700">' + SERVICE_TAGS[h.biz] + '</span>' + (h.o.status === 'delivered' ? ' <span style="color:#166534">delivered</span>' : '') + '</button>').join('')
+      : '<div style="font-size:12px; color:#a8a29e; padding:4px 2px">No order matches. Save it without an order and type the client below.</div>';
+  }
+  function servicePickOrder(orderId) {
+    const o = _findOrderAnyBiz(orderId); if (!o) return;
+    _svc.orderId = o.id; _svc.biz = _bizOfOrder(o.id) || _svc.biz;
+    const c = document.getElementById('svc-customer'), p = document.getElementById('svc-phone');
+    if (c && !c.value.trim()) c.value = o.customer || '';
+    if (p && !p.value.trim()) p.value = o.phone || '';
+    _servicePaintOrder();
+  }
+  function serviceClearOrder() { _svc.orderId = ''; _servicePaintOrder(); }
+  function saveServiceNote() {
+    const g = id => { const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+    const status = document.getElementById('svc-status');
+    const text = g('svc-text');
+    const o = _svc.orderId ? _findOrderAnyBiz(_svc.orderId) : null;
+    const customer = g('svc-customer') || (o && o.customer) || '';
+    if (!text) { if (status) status.textContent = 'Write what was said.'; return; }
+    if (!o && !customer) { if (status) status.textContent = 'Pick the order, or type the client’s name.'; return; }
+    const whenRaw = g('svc-when');
+    const now = new Date().toISOString();
+    const at = whenRaw && !isNaN(new Date(whenRaw).getTime()) ? new Date(whenRaw).toISOString() : now;
+    if (Date.parse(at) > Date.now() + 5 * 60000) { if (status) status.textContent = 'That time is still to come: set when it happened.'; return; }
+    const kind = _svc.kind, followUpOn = g('svc-next');
+    const biz = o ? (_bizOfOrder(o.id) || _svc.biz) : (g('svc-biz') || _svc.biz || 'bellville');
+    snapshotState();
+    if (!data[biz]) data[biz] = { orders: [] };
+    if (!Array.isArray(data[biz].service)) data[biz].service = [];
+    data[biz].service.push({
+      id: 'SVC-' + Date.now() + '-' + Math.floor(Math.random() * 100000), at: at, loggedAt: now, by: _staffDisplayName('staff'),
+      kind: kind, how: g('svc-how'), reason: kind === 'complaint' ? g('svc-reason') : '', text: text.slice(0, 2000),
+      orderId: o ? o.id : '', invoice: o ? String(o.invoice || o.id) : '', product: o ? (o.product || '') : '', customer: customer, phone: g('svc-phone') || (o && o.phone) || '',
+      supplier: o ? (o.builder && o.builder !== TO_ALLOCATE ? o.builder : '') : '', status: (kind === 'complaint' || followUpOn) ? 'open' : '', followUpOn: followUpOn
+    });
+    saveData();
+    closeServiceNote();
+    if (typeof IS_STAFF_PORTAL_MODE !== 'undefined' && IS_STAFF_PORTAL_MODE) renderStaffPortal();
+    if (typeof toast === 'function') toast(kind === 'complaint' ? '⚠️ Complaint logged: it stays open until someone marks it resolved' : '📞 Note saved' + (followUpOn ? ': follow up on ' + followUpOn : ''), 'success', 3000);
+  }
+  function serviceResolve(id) {
+    const r = _serviceFind(id); if (!r) return;
+    const what = prompt(r.n.kind === 'complaint' ? 'How was it sorted out? (kept on the record)' : 'What was done? (kept on the record)', '');
+    if (what === null) return;
+    if (!what.trim()) { alert('Write a few words on what was done, so the next person knows.'); return; }
+    snapshotState();
+    r.n.status = 'done'; r.n.resolvedAt = new Date().toISOString(); r.n.resolvedBy = _staffDisplayName('staff'); r.n.resolution = what.trim().slice(0, 1000);
+    saveData(); renderStaffPortal();
+    if (typeof toast === 'function') toast('✓ ' + (r.n.kind === 'complaint' ? 'Complaint resolved' : 'Done'), 'success', 2500);
+  }
+  function serviceReopen(id) {
+    const r = _serviceFind(id); if (!r) return;
+    if (!confirm('Open this note again?')) return;
+    snapshotState();
+    r.n.status = 'open';
+    saveData(); renderStaffPortal();
+  }
+  function serviceDelete(id) {
+    const r = _serviceFind(id); if (!r) return;
+    if (typeof currentRole === 'undefined' || currentRole !== 'admin') { alert('Only an admin can delete a service note.'); return; }
+    if (!confirm('Delete this note for good? The record is there to learn from: delete only a mistake.')) return;
+    snapshotState();
+    data[r.biz].service = data[r.biz].service.filter(n => n && n.id !== id);
+    saveData(); renderStaffPortal();
+  }
+  function serviceExport() {
+    const all = _serviceAll().sort((a, b) => String(b.n.at).localeCompare(String(a.n.at)));
+    if (!all.length) { alert('No service notes to export yet.'); return; }
+    const rows = [['Date', 'Time', 'Type', 'About', 'How', 'Business', 'Order #', 'Product', 'Client', 'Phone', 'Supplier', 'Note', 'Logged by', 'Status', 'Follow up on', 'Resolved on', 'Resolved by', 'How it was sorted out', 'Days to resolve']];
+    const pad = (x) => String(x).padStart(2, '0');
+    all.forEach(r => {
+      const n = r.n, d = new Date(n.at), ok = !isNaN(d.getTime());
+      const days = n.status === 'done' && n.resolvedAt ? Math.round(Math.max(0, (Date.parse(n.resolvedAt) - Date.parse(n.at)) / 86400000) * 10) / 10 : '';
+      rows.push([ok ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) : '', ok ? pad(d.getHours()) + ':' + pad(d.getMinutes()) : '', _serviceKindOf(n.kind)[1].replace(/^\S+\s/, ''), n.reason || '', n.how || '', SERVICE_TAGS[r.biz], n.invoice || '', n.product || '', n.customer || '', n.phone || '', n.supplier || '', n.text || '', n.by || '',
+        n.status === 'open' ? 'Open' : n.status === 'done' ? (n.kind === 'complaint' ? 'Resolved' : 'Done') : '', n.followUpOn || '', n.resolvedAt ? String(n.resolvedAt).slice(0, 10) : '', n.resolvedBy || '', n.resolution || '', days]);
+    });
+    const fname = 'service-notes-' + new Date().toISOString().split('T')[0];
+    _loadSheetJs(function (ok) {
+      if (ok && window.XLSX) {
+        try {
+          const ws = XLSX.utils.aoa_to_sheet(rows);
+          ws['!cols'] = rows[0].map(function (_, c) { let w = 8; rows.forEach(function (x) { w = Math.max(w, String(x[c] == null ? '' : x[c]).length + 2); }); return { wch: Math.min(w, 60) }; });
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Service notes');
+          XLSX.writeFile(wb, fname + '.xlsx');
+          return;
+        } catch (e) { console.warn('xlsx export failed, falling back to CSV', e); }
+      }
+      _downloadCsvRows(fname + '.csv', rows);
+    });
+  }
+  window.openServiceNote = openServiceNote; window.closeServiceNote = closeServiceNote; window.saveServiceNote = saveServiceNote;
+  window.serviceSetKind = serviceSetKind; window.serviceOrderSearch = serviceOrderSearch; window.servicePickOrder = servicePickOrder; window.serviceClearOrder = serviceClearOrder;
+  window.serviceResolve = serviceResolve; window.serviceReopen = serviceReopen; window.serviceDelete = serviceDelete; window.serviceExport = serviceExport;
   // ---- Moving an order to another supplier, from the staff portal ----
   // The order leaves the old supplier's portal and shows on the new one's. What the old supplier did on it
   // (marked done, the order email) is cleared; their message thread is kept for our staff only
@@ -10247,6 +10555,7 @@ ${_PRODUCTION_PRINT_STYLES}
     if (o.deliveryInvoiceId) actions += '<button onclick="deliveryDocView(\'' + _escape(o.id) + '\', \'inv\')" style="padding:7px 12px; border-radius:999px; border:1.5px solid #d6d3d1; background:#fff; font-weight:700; font-size:12px; cursor:pointer">👁 Invoice</button>';
     if (o.deliveryNoteId || o.deliveryInvoiceId) actions += '<button onclick="deliveryDocsSend(\'' + _escape(o.id) + '\', \'client\')" style="padding:7px 12px; border-radius:999px; border:1.5px solid #25d366; background:#f0fdf4; color:#166534; font-weight:700; font-size:12px; cursor:pointer" title="WhatsApp the delivery note and invoice links to the client">📤 Send docs</button>';
     actions += '<button onclick="builderPortalPrintCard(\'' + _escape(o.id) + '\')" style="padding:7px 12px; border-radius:999px; border:1.5px solid #d6d3d1; background:#fff; font-weight:700; font-size:12px; cursor:pointer">🖨️ Job card</button>';
+    actions += '<button onclick="openServiceNote(\'' + _escape(o.id) + '\')" title="Write down a follow-up or a complaint on this order" style="padding:7px 12px; border-radius:999px; border:1.5px solid #1d4ed8; background:#eff6ff; color:#1e3a8a; font-weight:700; font-size:12px; cursor:pointer">📞 Service note</button>';
     return '<div style="background:#fff; border-radius:12px; padding:12px 14px; margin-bottom:10px; box-shadow:0 1px 3px rgba(0,0,0,0.07); border-left:4px solid ' + (o.status === 'delivered' ? '#16a34a' : o.deliveryScheduled ? '#2563eb' : '#f59e0b') + '">'
       + '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:flex-start"><div>'
       + '<div style="font-size:15px; font-weight:800">#' + _escape(o.invoice || o.id) + ' — ' + _escape(o.product || '') + (o.qty > 1 ? ' × ' + _escape(o.qty) : '') + ' <span style="background:#e7e5e4; border-radius:999px; padding:1px 8px; font-size:10px; font-weight:700; vertical-align:middle">' + r.tag + '</span></div>'
@@ -10254,6 +10563,7 @@ ${_PRODUCTION_PRINT_STYLES}
       + '<div style="font-size:12px; color:#44403c">📍 ' + ((o.address || o.area) ? _escape([o.address, o.area].filter(Boolean).join(', ')) : '<span style="color:#991b1b">no address — add it via ✏️ Edit on the order</span>') + '</div>'
       + '<div style="font-size:11px; color:#78716c; margin-top:2px">' + src + (o.customSize ? ' · 📐 ' + _escape(_customSizeText(o)) : '') + (!_deliveryReady(o) && o.status !== 'delivered' ? ' <span style="background:#fef3c7; color:#92400e; padding:1px 8px; border-radius:999px; font-weight:800">⏳ NOT DONE YET' + (o.dueDate ? ' — ETA ' + _escape(o.dueDate) : '') + '</span>' : '') + '</div>'
       + (o.deliveryScheduled ? '<div style="font-size:13px; font-weight:800; color:#1d4ed8; margin-top:4px">📅 ' + _escape(o.deliveryScheduled) + (o.deliveryTimeFrom ? ' · ' + _escape(o.deliveryTimeFrom) + (o.deliveryTimeTo ? ' – ' + _escape(o.deliveryTimeTo) : '') : '') + (o.deliveryBy ? ' · 🚚 ' + _escape(o.deliveryBy) : '') + (o.deliveryBookedByClient ? ' · booked by client' : '') + ' ' + _driverStatusChip(o) + '</div>' : '')
+      + (_serviceChipHtml(o) ? '<div style="margin-top:4px">' + _serviceChipHtml(o) + '</div>' : '')
       + (o.status === 'delivered' ? '<div style="font-size:13px; font-weight:800; color:#166534; margin-top:4px">✅ Delivered ' + _escape(o.deliveredDate || '') + (o.deliveredBy ? ' by ' + _escape(o.deliveredBy) : '') + (o.deliveryNoteId ? ' · 📎 note attached' : ' · <span style="color:#b45309">no delivery note</span>') + '</div>' : '')
       + '</div><div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center">' + actions + '</div></div>'
       + form
@@ -11513,7 +11823,7 @@ ${_PRODUCTION_PRINT_STYLES}
   function setPortalView(v) {
     _portalView = v;
     const wrap = document.getElementById('builder-portal-wrap');
-    if (wrap) wrap.style.maxWidth = (v === 'planner' || v === 'delivery' || v === 'repairs') ? '1500px' : '680px';
+    if (wrap) wrap.style.maxWidth = (v === 'planner' || v === 'delivery' || v === 'repairs') ? '1500px' : v === 'service' ? '900px' : '680px';
     const t = document.getElementById('portal-view-toggle');
     if (t) t.textContent = v === 'orders' ? '📅 Planner' : '📋 Orders';
     const p = document.getElementById('portal-print-planner');
@@ -11522,6 +11832,8 @@ ${_PRODUCTION_PRINT_STYLES}
     if (d) d.style.background = v === 'delivery' ? '#fde68a' : '#fff';
     const rb = document.getElementById('portal-repairs-btn');
     if (rb) rb.style.background = v === 'repairs' ? '#fde68a' : '#fff';
+    const svb = document.getElementById('portal-service-btn');
+    if (svb) svb.style.background = v === 'service' ? '#fde68a' : '#fff';
     if (typeof IS_STAFF_PORTAL_MODE !== 'undefined' && IS_STAFF_PORTAL_MODE) renderStaffPortal(); else renderBuilderPortal();
   }
   function togglePortalView() { setPortalView(_portalView === 'orders' ? 'planner' : 'orders'); }
@@ -15750,7 +16062,7 @@ ${totalsSection}
               let mergedAnything = false;
               ['bellville', 'pinkfoot', 'repticube'].forEach(biz => {
                 if (!data[biz]) data[biz] = { orders: [] };
-                ['orders', 'repairs'].forEach(key => {
+                ['orders', 'repairs', 'service'].forEach(key => {
                   const remoteArr = (remoteData[biz] || {})[key] || [];
                   const baseArr = (baseData[biz] || {})[key] || [];
                   const localArr = data[biz][key] || [];

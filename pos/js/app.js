@@ -30,6 +30,7 @@ import * as takeon from './takeon.js';
 import * as demo from './demo.js';
 import * as moneyin from './moneyin.js';
 import * as todo from './todo.js';
+import * as service from './service.js';
 import { EMULATOR } from './db.js';
 
 const $ = (id) => document.getElementById(id);
@@ -133,9 +134,9 @@ function startStoreData() {
   const u1 = watch('stockLevels', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { stockLevels = rows; if (view === 'sell' || view === 'stock' || view === 'buying') paint(); });
   const u2 = watch('sales', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeSales = rows; if (view === 'sales') paint(); });
   const u3 = watch('laybys', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeLaybys = rows; if (view === 'laybys') paint(); });
-  const u4 = watch('specialOrders', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeSpecials = rows; if (view === 'orders' || view === 'todo') paint(); });
+  const u4 = watch('specialOrders', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeSpecials = rows; if (view === 'orders' || view === 'todo' || view === 'service') paint(); });
   const u4q = watch('quotes', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeQuotes = rows; if (view === 'quotes' || view === 'todo') paint(); });
-  const u4b = watch('salesOrders', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeSalesOrders = rows; if (view === 'orders' || view === 'todo') paint(); });
+  const u4b = watch('salesOrders', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeSalesOrders = rows; if (view === 'orders' || view === 'todo' || view === 'service') paint(); });
   const u4c = watch('tasks', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeTasks = rows; if (view === 'home') paint(); });
   const u5 = auth.atLeast('supervisor') ? watch('stockTakes', [['entityId', '==', eid], ['storeId', '==', sid]], rows => { storeTakes = rows; if (view === 'stock') paint(); }) : () => {};
   const sup = auth.atLeast('supervisor');
@@ -310,7 +311,7 @@ function navItems() {
   if (store) out.push({ key: 'sell', label: 'Sell' });
   if (register.registerId()) out.push({ key: 'register', label: 'Register' });
   out.push({ key: 'home', label: 'Home' });
-  if (store) out.push({ key: 'todo', label: 'To do', group: 'sales' }, { key: 'sales', label: 'Sales', group: 'sales' }, { key: 'returns', label: 'Returns', group: 'sales' }, { key: 'laybys', label: 'Lay-bys', group: 'sales' }, { key: 'orders', label: 'Sales orders', group: 'sales' }, { key: 'quotes', label: 'Quotes', group: 'sales' }, { key: 'customers', label: 'Customers', group: 'sales' });
+  if (store) out.push({ key: 'todo', label: 'To do', group: 'sales' }, { key: 'sales', label: 'Sales', group: 'sales' }, { key: 'returns', label: 'Returns', group: 'sales' }, { key: 'laybys', label: 'Lay-bys', group: 'sales' }, { key: 'orders', label: 'Sales orders', group: 'sales' }, { key: 'quotes', label: 'Quotes', group: 'sales' }, { key: 'customers', label: 'Customers', group: 'sales' }, { key: 'service', label: 'Service', group: 'sales' });
   if (store && auth.atLeast('supervisor')) out.push({ key: 'stock', label: 'Stock', group: 'stock' }, { key: 'buying', label: 'Buying', group: 'stock' });
   out.push({ key: 'products', label: 'Products', group: 'stock' });
   if (auth.atLeast('supervisor')) out.push({ key: 'fabrics', label: 'Fabrics', group: 'stock' });
@@ -407,6 +408,7 @@ function paintNow() {
   if (view === 'fabrics') { screen.innerHTML = fabricsTab.fabricsHtml(); return; }
   if (view === 'quotes') { startStoreData(); screen.innerHTML = quotesTab.quotesHtml(); return; }
   if (view === 'todo') { startStoreData(); screen.innerHTML = todo.todoHtml(); return; }
+  if (view === 'service') { startStoreData(); screen.innerHTML = service.serviceHtml(); service.ensure(); return; }
   if (view === 'overview') { screen.innerHTML = overview.overviewHtml(); return; }
   if (view === 'online') { screen.innerHTML = online.onlineHtml(); online.ensure(); return; }
   if (view === 'stock') { startStoreData(); screen.innerHTML = stock.stockHtml(); const sc = $('tk-scan'); if (sc && !document.activeElement.closest('#screen')) sc.focus(); return; }
@@ -615,6 +617,7 @@ async function onAction(e) {
   if (b.dataset.act.startsWith('rt-')) return returns.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('lb-')) return laybys.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('so-')) return specials.action(b.dataset.act, b);
+  if (b.dataset.act.startsWith('sv-')) return service.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('tk-')) return tasks.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('st-')) { e.preventDefault(); return stock.action(b.dataset.act, b); }
   if (b.dataset.act.startsWith('by-')) { e.preventDefault(); return buying.action(b.dataset.act, b); }
@@ -681,11 +684,13 @@ $('screen').addEventListener('change', (e) => {
 $('screen').addEventListener('input', (e) => { if (e.target.id === 'pr-q') { prFilter.q = e.target.value; paint(); } if (e.target.id === 'sl-q') sell.onSearchInput(e.target.value); if (e.target.id === 'sa-q') { salesTab.view.q = e.target.value; paint(); const q = $('sa-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } });
 $('screen').addEventListener('keydown', (e) => { if (e.target.id === 'sl-q' && e.key === 'Enter') { e.preventDefault(); sell.onSearchEnter(e.target.value); } if (e.key === 'Enter' && returns.onEnter(e.target.id, e.target.value)) e.preventDefault(); if (e.key === 'Enter' && view === 'stock' && stock.onEnter(e.target.id, e.target.value)) e.preventDefault(); if (e.key === 'Enter' && view === 'buying' && buying.onEnter(e.target.id, e.target.value)) e.preventDefault(); });
 $('screen').addEventListener('change', (e) => { if (view === 'money') moneyin.onChange(e); if (view === 'admin') takeon.onChange(e); if (view === 'fabrics') fabricsTab.onChange(e); if (view === 'quotes') quotesTab.onChange(e); if (view === 'returns') returns.onChange(e); if (view === 'laybys') laybys.onChange(e); if (view === 'orders') specials.onChange(e); if (view === 'stock') stock.onChange(e); if (view === 'buying') buying.onChange(e); if (view === 'customers') customersTab.onChange(e); if (view === 'reports') reports.onChange(e); if (view === 'online') online.onChange(e); });
+$('screen').addEventListener('input', (e) => { if (view === 'service') service.onInput(e.target.id, e.target.value); });
+$('screen').addEventListener('change', (e) => { if (view === 'service') service.onChange(e); });
 $('screen').addEventListener('input', (e) => { if (view === 'fabrics') fabricsTab.onInput(e.target.id, e.target.value); if (view === 'quotes') quotesTab.onInput(e.target.id, e.target.value); if (view === 'returns') returns.onInput(e.target.id, e.target.value); if (view === 'laybys') laybys.onInput(e.target.id, e.target.value); if (view === 'orders') specials.onInput(e.target.id, e.target.value); if (view === 'stock') stock.onInput(e.target.id, e.target.value); if (view === 'buying') buying.onInput(e.target.id, e.target.value); if (view === 'customers') customersTab.onInput(e.target.id, e.target.value); });
 returns.setContext({ repaint: () => { if (view === 'returns') paint(); }, data: sellData, onDone: () => { register.reg.stale = true; } });
 laybys.setContext({ repaint: () => { if (view === 'laybys') paint(); }, data: () => ({ ...sellData(), laybys: storeLaybys }), onChange: () => { register.reg.stale = true; if (view === 'laybys') paint(); } });
 // a lay-by's own buttons sit in its modal, outside the screen
-document.addEventListener('click', (e) => { const b = e.target.closest('#modal [data-act^="lb-"], #modal [data-act^="so-"], #modal [data-act^="by-"], #modal [data-act^="cu-"], #modal [data-act^="on-"]'); if (!b) return; if (b.dataset.act.startsWith('on-')) return online.action(b.dataset.act, b); if (b.dataset.act.startsWith('lb-')) laybys.action(b.dataset.act, b); else if (b.dataset.act.startsWith('so-')) specials.action(b.dataset.act, b); else if (b.dataset.act.startsWith('cu-')) customersTab.action(b.dataset.act, b); else buying.action(b.dataset.act, b); });
+document.addEventListener('click', (e) => { const b = e.target.closest('#modal [data-act^="lb-"], #modal [data-act^="so-"], #modal [data-act^="by-"], #modal [data-act^="cu-"], #modal [data-act^="on-"], #modal [data-act^="sv-"]'); if (!b) return; if (b.dataset.act.startsWith('on-')) return online.action(b.dataset.act, b); if (b.dataset.act.startsWith('sv-')) return service.action(b.dataset.act, b); if (b.dataset.act.startsWith('lb-')) laybys.action(b.dataset.act, b); else if (b.dataset.act.startsWith('so-')) specials.action(b.dataset.act, b); else if (b.dataset.act.startsWith('cu-')) customersTab.action(b.dataset.act, b); else buying.action(b.dataset.act, b); });
 online.setContext({ repaint: () => { if (view === 'online') paint(); }, data: () => ({ ...sellData(), stores }) });
 reports.setContext({ repaint: () => { if (view === 'reports') paint(); }, data: () => ({ ...sellData(), entities, stores, users }) });
 moneyin.setContext({ repaint: () => { if (view === 'money') paint(); }, data: () => ({ ...sellData(), stores }) });
@@ -695,6 +700,7 @@ stock.setContext({ repaint: () => { if (view === 'stock') paint(); }, data: () =
   // the product form from the count screen: an edit, or a new product with the barcode just scanned
   openProduct: (productId, prefill, onSaved) => products.openProductForm(prData(), productId, (sellData().entity || {}).id, { prefill, onSaved }) });
 todo.setContext({ data: () => ({ ...sellData(), specials: storeSpecials, quotes: storeQuotes, salesOrders: storeSalesOrders }) });
+service.setContext({ repaint: () => { if (view === 'service') paint(); }, data: () => ({ ...sellData(), specials: storeSpecials, salesOrders: storeSalesOrders }) });
 takeon.setContext({ data: () => ({ ...sellData() }), repaint: () => { if (view === 'admin' && adminSub === 'takeon') paint(); }, onStock: () => reloadOffsets() });
 quotesTab.setContext({ repaint: () => { if (view === 'quotes') paint(); }, data: () => ({ ...sellData(), quotes: storeQuotes, cartLines: sell.sale.cart.lines.length }), onLoad: (q, opts) => { const ok = sell.loadQuote(q, opts); if (ok) { view = 'sell'; paint(); } return ok; } });
 fabricsTab.setContext({ repaint: () => { if (view === 'fabrics') paint(); }, data: () => ({ entities, fabrics }) });
