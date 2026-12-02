@@ -312,11 +312,14 @@ const actions = {
     const to = month === now.slice(0, 7) ? now : last;
     const ents = (await query('entities', [], 50)).filter(e => e.active !== false);
     const online = (await query('specialOrders', range('openedAt', from, to), 5000)).filter(o => o.source === 'shopify' && o.status !== 'cancelled');
+    // every company's sold lines of the month in one read on the date alone (its own single-field index, so there is
+    // no composite index to create), sorted out by company below
+    const allLines = await query('saleLines', range('createdAt', from, to), 50000);
     const rows = [];
     for (const e of ents) {
       const stores = await storesOf({ ...w, storeId: '' }, e.id);
       const [sales, lines, notes, products, variants, settings] = await Promise.all([
-        perStore('sales', e.id, stores, 'clientCreatedAt', from, to), perStore('saleLines', e.id, stores, 'createdAt', from, to, 20000), perStore('creditNotes', e.id, stores, 'clientCreatedAt', from, to),
+        perStore('sales', e.id, stores, 'clientCreatedAt', from, to), Promise.resolve(allLines.filter(l => l.entityId === e.id)), perStore('creditNotes', e.id, stores, 'clientCreatedAt', from, to),
         query('products', [{ field: 'entityId', value: e.id }], 5000), query('variants', [{ field: 'entityId', value: e.id }], 8000), getDoc('settings', e.id)]);
       const ids = new Set(sales.map(s => s.id)), mine = lines.filter(l => ids.has(l.saleId));
       const pById = new Map(products.map(p => [p.id, p])), vById = new Map(variants.map(v => [v.id, v]));
