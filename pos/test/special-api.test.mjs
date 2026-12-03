@@ -62,7 +62,7 @@ const openBody = (lines, total, deposit, o = {}) => ({ action: 'open', orderId: 
 
 // ---- opening: refusals
 R.noCust = await call('pos-special', openBody(sofa(), 1500000, [], { customerId: '' })); check('no customer: refused', R.noCust.status === 400 && /customer/.test(R.noCust.error), R.noCust);
-R.stock = await call('pos-special', openBody([...sofa(), { productId: 'p_cushion', variantId: '', qty: 1, unitPriceCents: 19900, discountCents: 0 }], 1519900, [])); check('stock items do not go on a special order', R.stock.status === 400 && /only made-to-order/.test(R.stock.error), R.stock);
+R.stock = await call('pos-special', openBody([...sofa(), { productId: 'p_cushion', variantId: '', qty: 1, unitPriceCents: 19900, discountCents: 0 }], 1519900, [], { signoff: { accepted: false, signedBy: 'x' } })); check('a stock item may go on a sales order (order-stock-api.test.mjs): it is the missing sign-off that stops this one', R.stock.status === 400 && /sign/.test(R.stock.error) && !/made-to-order/.test(R.stock.error), R.stock);
 R.unsigned = await call('pos-special', openBody(sofa(), 1500000, [], { signoff: { accepted: false, signedBy: 'x' } })); check('unsigned spec: refused', R.unsigned.status === 400 && /sign/.test(R.unsigned.error), R.unsigned);
 R.bigPhoto = await call('pos-special', openBody(sofa({ ...spec, photo: 'data:image/jpeg;base64,' + 'A'.repeat(400000) }), 1500000, [])); check('a photo over 300 KB is refused', R.bigPhoto.status === 400 && /300 KB/.test(R.bigPhoto.error), R.bigPhoto);
 

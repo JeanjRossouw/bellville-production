@@ -232,6 +232,9 @@ export async function prepareSale(ctx, b, opts = {}) {
       trackStock = p.trackStock !== false && type === 'stock'; costCents = (v && v.costCents != null ? v.costCents : p.costCents) || 0; itemId = v ? v.id : p.id;
       // a hand-over (the server's own, trusted body) says which lines the order had made to order: no stock is taken for those
       if (opts.trusted && l.mto && type === 'stock') { type = 'mto'; trackStock = false; }
+      // a stock item put on a sales order is ordered for that client (made, or brought in): no stock is taken for it,
+      // now or at the hand-over
+      if (opts.order && type === 'stock') { type = 'mto'; trackStock = false; }
     }
     // a couch in a fabric of the customer's choice, priced here, never by the till: the frame price when it has one (else
     // its price) + the metres it takes × the catalogue fabric's price per metre (nothing for the customer's own fabric).
