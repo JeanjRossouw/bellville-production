@@ -168,7 +168,7 @@ export function sellHtml() {
         <button data-act="sl-custom">${icon('plus')}Custom item</button>
         <button data-act="sl-delivery" title="A delivery fee, with the address, on this sale or sales order">${icon('pin')}Delivery</button>
         <button data-act="sl-layby"${c.lines.length && ctx.onLayby ? '' : ' disabled'} title="Put this sale on lay-by">${icon('box')}Lay-by</button>
-        <button data-act="sl-special"${c.lines.some(l => l.type === 'mto') && ctx.onSpecial ? '' : ' disabled'} title="Made to order: the spec signed off, a deposit now and the rest before delivery">${icon('truck')}Sales order</button>
+        <button data-act="sl-special"${c.lines.some(l => l.type === 'mto' || l.type === 'stock') && ctx.onSpecial ? '' : ' disabled'} title="A sales order: the items ordered for this client, a deposit now and the rest before delivery. No stock is taken; it can be sent to the factory.">${icon('truck')}Sales order</button>
         <button data-act="sl-quote"${c.lines.length && ctx.onQuote ? '' : ' disabled'} title="A numbered quotation of this sale, valid for some days, to print or send">${icon('file')}Quote</button>
       </div>
     </div></div>
@@ -384,7 +384,7 @@ function delivery() {
 export const hasAddress = (c) => !!(c && c.address && String(c.address.line1 || c.address.city || '').trim());
 // a discount needs a reason; over my limit, the PIN of a role that may give it
 async function approveDiscount(pct, what) {
-  if (pct <= myLimit()) return { name: auth.session.user.name, uid: auth.session.uid, token: '' };
+  if (pct <= myLimit() || (auth.supervisorsApprove() && auth.atLeast('supervisor'))) return { name: auth.session.user.name, uid: auth.session.uid, token: '' };
   const minRole = roleFor(pct);
   if (minRole === 'owner' && maxPct('owner') < pct) throw new Error('Nobody may give ' + pct + '% off.');
   const r = await auth.requireOverride({ minRole, action: 'discount', details: { pct, what }, title: pct + '% off needs ' + (minRole === 'owner' ? 'the owner' : 'a ' + minRole), text: 'Your limit is ' + myLimit() + '%. Ask ' + (minRole === 'owner' ? 'the owner' : 'a ' + minRole) + ' to type their PIN.' });

@@ -73,7 +73,9 @@ R.nav = await p.$$eval('#nav [data-view]', x => x.map(y => y.dataset.view)); che
 
 // ---- a custom sofa for Thandi: the spec, a photo, the deposit, the sign-off
 await scan('CUSH');
-check('the button needs a made-to-order item', await p.locator('[data-act=sl-special]').isDisabled());
+check('with a stock item in the sale the Sales order button is live (it is ordered for the client: order-stock-api.test.mjs)', await p.locator('[data-act=sl-special]').isEnabled());
+await p.click('[data-act=sl-special]'); await p.waitForTimeout(500);
+check('…but a sales order needs the customer first', /needs the customer/.test((await p.locator('#toast').innerText().catch(() => '')).trim()) && !(await p.locator('#modal #so-pad').count()));
 await p.click('[data-act=sl-void-line][data-i="0"]'); await p.waitForSelector('#modal #vd-reason'); await p.fill('#vd-reason', 'Wrong item'); await p.click('#modal-ok'); await p.waitForTimeout(400);
 await scan('SOFA'); await pickThandi();
 await p.click('[data-act=sl-special]'); await p.waitForSelector('#modal #so-pad');

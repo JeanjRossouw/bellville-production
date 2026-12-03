@@ -112,6 +112,25 @@ R.s1again = await call('pos-sale', saleBody(R.s1.sale.id)); check('the same sale
 R.s2 = await call('pos-sale', saleBody('web-once-' + Date.now().toString(36) + 'b')); check('a second sale on the same approval: refused', R.s2.status === 403 && /used already/.test(R.s2.error), R.s2);
 R.spent = await listColl('usedTokens'); check('three approvals spent, server only', R.spent.length === 3 && R.spent.every(x => x.usedAt && x.expiresAt && x.overrideUid === man.localId), R.spent.map(x => x.action));
 
+// ---- a company may let its supervisors approve what needs a manager, with no PIN
+const adj = (id, token) => call('pos-stock', { action: 'adjust', adjustId: id, productId: 'p_cushion', qty: -1, code: 'damaged', ...bell }, token);
+const before = (await getDoc('pos/retail/stockLevels/BF-BELL_p_cushion')).onHandQty;
+R.supNo = await adj('adj-sup-0001', sup.idToken);
+check('as it stands: a supervisor cannot adjust stock without a manager', R.supNo.status === 403 && /manager/.test(R.supNo.error) && (await getDoc('pos/retail/stockLevels/BF-BELL_p_cushion')).onHandQty === before, R.supNo);
+await put('pos/retail/pinHashes/' + sup.localId, { ...pinRec('333333'), ...srv('BF') }); await patchAt('pos/retail/users/' + sup.localId, { pinSet: true });
+R.supPinNo = await override('333333', 'stock'); check('…and a supervisor\'s PIN does not approve it for a cashier', R.supPinNo.status === 403 && /manager or higher/.test(R.supPinNo.error), R.supPinNo);
+await patchAt('pos/retail/settings/BF', { approvals: { supervisorNoPin: true } });
+R.supYes = await adj('adj-sup-0002', sup.idToken);
+check('with the setting on: the supervisor adjusts by themself, no PIN', R.supYes.ok && R.supYes.level.onHandQty === before - 1, R.supYes.error);
+R.casStill = await adj('adj-cas-0001', cas.idToken); check('a cashier still needs an approval', R.casStill.status === 403, R.casStill);
+R.supPin = await override('333333', 'stock');
+check('…which a supervisor\'s PIN now gives', R.supPin.ok && R.supPin.role === 'supervisor' && !!R.supPin.token, R.supPin);
+R.casOk = await call('pos-stock', { action: 'adjust', adjustId: 'adj-cas-0002', productId: 'p_cushion', qty: -1, code: 'damaged', approvalToken: R.supPin.token, ...bell });
+check('the cashier\'s adjustment goes through on the supervisor\'s approval', R.casOk.ok && R.casOk.level.onHandQty === before - 2, R.casOk.error);
+R.ownerOnly = await override('333333', 'stock', 'owner'); check('what needs the owner still needs the owner', R.ownerOnly.status === 403, R.ownerOnly);
+const { mayApprove } = await import(REPO + '/netlify/functions/lib/sale.mjs');
+check('the rule itself', mayApprove({ approvals: { supervisorNoPin: true } }, 'supervisor', 'manager') && !mayApprove({ approvals: { supervisorNoPin: true } }, 'supervisor', 'owner') && !mayApprove({ approvals: { supervisorNoPin: true } }, 'cashier', 'supervisor') && !mayApprove({}, 'supervisor', 'manager') && mayApprove({}, 'manager', 'manager'));
+
 console.log(JSON.stringify({ fails, ...R }, null, 1).slice(0, 7000));
 console.log(fails.length ? fails.length + ' FAILED' : 'auth-api: all passed');
 if (server) server.kill();

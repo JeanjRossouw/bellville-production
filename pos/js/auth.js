@@ -222,8 +222,13 @@ export async function enrolDevice({ storeId, registerId, label }) {
 // --------------------------------------------------------- the override --
 // requireOverride({ minRole: 'manager', action: 'discount', docType, docId, details, title })
 //   → { uid, name, role, token } or throws when refused / cancelled
+// the company's settings, for the one rule here: where supervisors may approve what needs a manager, they are not asked
+let settingsOf = () => ({});
+export function setSettingsSource(fn) { settingsOf = fn || settingsOf; }
+export const supervisorsApprove = () => !!(((settingsOf() || {}).approvals || {}).supervisorNoPin);
 export function requireOverride(o = {}) {
   const minRole = o.minRole || 'manager';
+  if (minRole !== 'owner' && supervisorsApprove() && atLeast('supervisor')) return Promise.resolve({ uid: session.uid, name: session.user.name, role: session.user.role, token: '', self: true });
   const roleLabel = minRole === 'owner' ? 'the owner' : 'a ' + minRole;
   return new Promise((resolve, reject) => {
     let done = false;

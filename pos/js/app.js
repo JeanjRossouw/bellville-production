@@ -701,6 +701,7 @@ stock.setContext({ repaint: () => { if (view === 'stock') paint(); }, data: () =
   // the product form from the count screen: an edit, or a new product with the barcode just scanned
   openProduct: (productId, prefill, onSaved) => products.openProductForm(prData(), productId, (sellData().entity || {}).id, { prefill, onSaved }) });
 todo.setContext({ data: () => ({ ...sellData(), specials: storeSpecials, quotes: storeQuotes, salesOrders: storeSalesOrders }) });
+auth.setSettingsSource(() => sellData().settings);
 service.setContext({ repaint: () => { if (view === 'service') paint(); }, data: () => ({ ...sellData(), specials: storeSpecials, salesOrders: storeSalesOrders }) });
 takeon.setContext({ data: () => ({ ...sellData() }), repaint: () => { if (view === 'admin' && adminSub === 'takeon') paint(); }, onStock: () => reloadOffsets() });
 quotesTab.setContext({ repaint: () => { if (view === 'quotes') paint(); }, data: () => ({ ...sellData(), quotes: storeQuotes, cartLines: sell.sale.cart.lines.length }), onLoad: (q, opts) => { const ok = sell.loadQuote(q, opts); if (ok) { view = 'sell'; paint(); } return ok; } });
