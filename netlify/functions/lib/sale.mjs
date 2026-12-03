@@ -76,13 +76,18 @@ export async function priceOf(ctx, p, v) {
   return p.priceCents || 0;
 }
 export const limitOf = (settings, role) => { const m = (settings.discounts || {}).maxPctByRole || {}; const v = m[role]; return v == null ? ({ cashier: 5, supervisor: 15, manager: 50, owner: 100 })[role] || 0 : Number(v); };
+// A company may let its supervisors approve whatever needs a manager, with no PIN asked of them
+// (settings.approvals.supervisorNoPin). What needs the owner still needs the owner.
+export const supervisorsApprove = (settings) => !!(((settings || {}).approvals || {}).supervisorNoPin);
+export const mayApprove = (settings, role, minRole) => rank(role) >= rank(minRole) || (minRole !== 'owner' && supervisorsApprove(settings) && rank(role) >= rank('supervisor'));
 // a discount: within the cashier's limit, or carrying an approval token from pos-auth whose approver may give that much
 const rememberNonce = (ctx, t) => { if (!t || !t.nonce) return; if (!ctx.lineNonces) ctx.lineNonces = new Set(); if (!ctx.lineTokens) ctx.lineTokens = new Map(); ctx.lineNonces.add(t.nonce); ctx.lineTokens.set(t.nonce, t); };
 export function discountOk(ctx, pct, token, what) {
   if (pct <= limitOf(ctx.settings, ctx.user.role)) return { by: null };
+  if (supervisorsApprove(ctx.settings) && rank(ctx.user.role) >= rank('supervisor')) return { by: null };   // their own say is enough
   const t = verifyOverrideToken(token);
   if (!t || t.action !== 'override.discount' || t.entityId !== ctx.entityId) throw new Reject(403, `${pct}% off ${what} is over your limit and has no manager's approval.`);
-  if (pct > limitOf(ctx.settings, t.role)) throw new Reject(403, `${pct}% off ${what}: the approver (${t.role}) may not give that much.`);
+  if (pct > limitOf(ctx.settings, t.role) && !(supervisorsApprove(ctx.settings) && rank(t.role) >= rank('supervisor'))) throw new Reject(403, `${pct}% off ${what}: the approver (${t.role}) may not give that much.`);
   rememberNonce(ctx, t);
   return { by: { uid: t.overrideUid, name: t.overrideName } };
 }
@@ -109,9 +114,9 @@ export async function spendLineApprovals(ctx, tx) {
 // an approval token from pos-auth for this action, by at least this role; the actor's own rank may do.
 // Only the token spent at the door (whoAndWhere, b.approvalToken) counts.
 export function approved(ctx, token, action, minRole, what) {
-  if (rank(ctx.user.role) >= rank(minRole)) return { uid: ctx.user.id, name: ctx.user.name, self: true };
+  if (mayApprove(ctx.settings, ctx.user.role, minRole)) return { uid: ctx.user.id, name: ctx.user.name, self: true };
   const t = token && token === ctx.approvalToken ? ctx.approval : null;
-  if (!t || t.action !== 'override.' + action || t.entityId !== ctx.entityId || rank(t.role) < rank(minRole)) throw new Reject(403, `${what} needs a ${minRole}'s PIN.`);
+  if (!t || t.action !== 'override.' + action || t.entityId !== ctx.entityId || !mayApprove(ctx.settings, t.role, minRole)) throw new Reject(403, `${what} needs a ${minRole}'s PIN.`);
   return { uid: t.overrideUid, name: t.overrideName, self: false };
 }
 
@@ -249,7 +254,7 @@ export async function prepareSale(ctx, b, opts = {}) {
     else if (unit !== listPrice && quoted && unit === quoted.ql.unitPriceCents) override = { fromCents: listPrice, reason: 'Quote ' + quoted.q.docNo, by: null };
     else if (unit !== listPrice) {
       const t = verifyOverrideToken(l.priceOverride && l.priceOverride.token);
-      const self = rank(ctx.user.role) >= rank('manager');
+      const self = mayApprove(ctx.settings, ctx.user.role, 'manager');
       if (!self && (!t || t.action !== 'override.price' || t.entityId !== ctx.entityId)) throw new Reject(403, `Line ${n}: the price of ${name} was changed without a manager's approval.`);
       if (!self) rememberNonce(ctx, t);
       override = { fromCents: listPrice, reason: clean(l.priceOverride && l.priceOverride.reason, 120), by: self ? { uid: ctx.user.id, name: ctx.user.name } : { uid: t.overrideUid, name: t.overrideName } };

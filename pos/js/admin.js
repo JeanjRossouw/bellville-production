@@ -217,6 +217,8 @@ export function settingsHtml(d) {
       <div class="card"><h2>Discounts: the most each role may give</h2>
         <div class="grid four">${['cashier', 'supervisor', 'manager', 'owner'].map(r => field(r[0].toUpperCase() + r.slice(1) + ' %', 'se-disc-' + r, { value: pct(r), type: 'number', min: 0, max: 100 })).join('')}</div>
         <p class="muted">More than that needs the PIN of a role that may.</p>
+        <label class="chk"><input type="checkbox" id="se-sup-nopin"${(s.approvals || {}).supervisorNoPin ? ' checked' : ''}> Supervisors may approve anything that needs a manager, and are not asked for a PIN</label>
+        <p class="muted">With this ticked a supervisor can give any discount, change a price, refund, adjust stock, confirm a bank payment and so on by themselves, and a supervisor's PIN approves it for a cashier. Every such step is still on the audit log under their name. What only the owner may do is unchanged.</p>
       </div>
       <div class="card" id="se-pricing"><h2>Pricing: the target markup</h2>
         <p class="muted">The markup on cost the company wants to keep: (selling price excl. VAT − cost) ÷ cost. The assistant (the ? button) checks a discount against it and says the lowest price allowed. Cashiers are told yes or no and the lowest price, never the cost.</p>
@@ -307,6 +309,7 @@ export function settingsRead(w) {
     delivery: { defaultFeeCents: centsOf(val(w, 'se-dl-fee')), perSlot: num('se-dl-per', 1, 100, 4), leadDays: num('se-dl-lead', 0, 30, 1), days: [...w.querySelectorAll('[data-dlday]')].filter(x => x.checked).map(x => Number(x.dataset.dlday)), slots: val(w, 'se-dl-slots').split(',').map(x => x.trim()).filter(Boolean).slice(0, 8) },
     stock: { allowNegative: val(w, 'se-stock-neg') === 'allow' },
     buying: { updateCostsOnReceive: !!w.querySelector('#se-buy-cost').checked },
+    approvals: { supervisorNoPin: !!(w.querySelector('#se-sup-nopin') || {}).checked },
     xero: { autoDaily: !!w.querySelector('#se-xero-auto').checked, accounts: Object.fromEntries(['sales', 'vat', 'cash', 'card', 'eft', 'qr', 'account', 'storeCredit', 'voucher', 'layby', 'specialOrder', 'points', 'exchange', 'rounding', 'penalty'].map(k => [k, val(w, 'se-xa-' + k)])) },
     loyalty: { enabled: !!w.querySelector('#se-loy-on').checked, pointsPerRand: Number(val(w, 'se-loy-rate')) || 0, pointValueCents: num('se-loy-value', 1, 100000, 5), minRedeemPoints: num('se-loy-min', 0, 1000000, 100), expiryMonths: num('se-loy-exp', 0, 120, 12), tiers: [0, 1, 2].map(i => ({ name: val(w, 'se-tier-name-' + i) || 'Tier ' + (i + 1), fromCents: Math.round((Number(val(w, 'se-tier-from-' + i)) || 0) * 100), multiplier: Number(val(w, 'se-tier-mult-' + i)) || 1 })) },
     session: { idleLogoutMinutes: num('se-idle', 1, 1440, 10), pinLength: num('se-pinlen', 4, 6, 6) },

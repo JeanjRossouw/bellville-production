@@ -228,7 +228,9 @@ const actions = {
     const storeId = device ? device.storeId : clean(b.storeId, 40);
     const entityId = device ? device.entityId : clean(b.entityId, 40);
     if (!device && actor && !(inEntity(actor, entityId) && (!storeId || inStore(actor, storeId)))) throw new Reject(403, 'Not your store.');
-    const minRole = ROLES.includes(b.minRole) ? b.minRole : 'manager';
+    const asked = ROLES.includes(b.minRole) ? b.minRole : 'manager';
+    // where the company lets supervisors approve what needs a manager, a supervisor's PIN does for a cashier too
+    const minRole = asked === 'manager' && ((((await getDoc('settings', entityId)) || {}).approvals || {}).supervisorNoPin) ? 'supervisor' : asked;
     const pin = clean(b.pin, 6);
     if (!pinValid(pin)) throw new Reject(400, 'A PIN is 4 to 6 digits.');
     if (device && tillLocked(device)) throw new Reject(423, TILL_LOCKED);

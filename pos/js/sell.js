@@ -384,7 +384,7 @@ function delivery() {
 export const hasAddress = (c) => !!(c && c.address && String(c.address.line1 || c.address.city || '').trim());
 // a discount needs a reason; over my limit, the PIN of a role that may give it
 async function approveDiscount(pct, what) {
-  if (pct <= myLimit()) return { name: auth.session.user.name, uid: auth.session.uid, token: '' };
+  if (pct <= myLimit() || (auth.supervisorsApprove() && auth.atLeast('supervisor'))) return { name: auth.session.user.name, uid: auth.session.uid, token: '' };
   const minRole = roleFor(pct);
   if (minRole === 'owner' && maxPct('owner') < pct) throw new Error('Nobody may give ' + pct + '% off.');
   const r = await auth.requireOverride({ minRole, action: 'discount', details: { pct, what }, title: pct + '% off needs ' + (minRole === 'owner' ? 'the owner' : 'a ' + minRole), text: 'Your limit is ' + myLimit() + '%. Ask ' + (minRole === 'owner' ? 'the owner' : 'a ' + minRole) + ' to type their PIN.' });
