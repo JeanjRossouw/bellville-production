@@ -173,10 +173,8 @@ await p.click('[data-act=sl-void]'); await p.waitForSelector('#vd-reason'); awai
 await pickCust('0825550202');
 await p.click('.pos-tile:has-text("Mexico L Shape Corner")'); await p.waitForSelector('[data-frame]'); await p.click('[data-frame]'); await p.waitForSelector('input[name=fb-how]');
 await p.fill('#ln-fab2 .fb-pick-q', 'Customer’s own linen'); await p.waitForTimeout(200); await p.click('#modal-ok'); await p.waitForTimeout(400);
-await p.click('[data-act=sl-special]'); await p.waitForSelector('#modal #so-pad');
+await p.click('[data-act=sl-special]'); await p.waitForSelector('#modal #so-dep');
 R.soClient = await txt('#modal .so-client'); check('the sales order shows the client, no address boxes', /Jean Test/.test(R.soClient) && /0825550202/.test(R.soClient) && /No address yet: needed at the hand-over/.test(R.soClient) && !(await p.$('#so-a1')), R.soClient);
-await p.uncheck('#so-depnow'); await p.check('#so-accept');
-{ const box = await p.locator('#so-pad').boundingBox(); await p.mouse.move(box.x + 20, box.y + 40); await p.mouse.down(); await p.mouse.move(box.x + 150, box.y + 70, { steps: 8 }); await p.mouse.up(); }
 await p.click('#modal-ok'); R.soOk = await toast();
 check('over R 5 000 with no address: the sales order opens (no tax invoice yet)', /Sales order BF-SO-\d+/.test(R.soOk), R.soOk);
 const soNa = (await coll('specialOrders')).find(o => o.customerId === 'c_na');
@@ -260,7 +258,7 @@ R.so = await call('pos-special', { action: 'open', orderId: 'so-fab-' + Date.now
   saleDiscountCents: 0, totals: { totalCents: total, vatCents: vatIn(total, 1500) }, deposit: [], signoff: { accepted: true, signedBy: 'T Mokoena', signature: sig }, ...bell });
 const L = R.so.order && R.so.order.lines;
 check('a custom order in Ticino: 8 m × R 250 on the 2 seater, 11 m (the product’s) on the 3 seater', R.so.ok && L[0].spec.fabricCents === 200000 && L[0].spec.fabricMetres === 8 && L[0].spec.fabric === 'Ticino (Adventure) · U&G Fabrics' && L[0].spec.colour === 'Sand' && L[1].spec.fabricCents === 275000 && L[1].spec.fabricMetres === 11 && R.so.order.totalCents === total, R.so.error || L);
-check('the sign-off reads the fabric back', R.so.order && /Fabric Ticino \(Adventure\) · U&G Fabrics/.test(R.so.order.signoff.text), R.so.order && R.so.order.signoff.text);
+check('the order keeps the production wording, the fabric on the spec', R.so.order && R.so.order.signoff.text === 'Production takes 4 to 6 weeks.' && /Ticino \(Adventure\) · U&G Fabrics/.test(JSON.stringify(R.so.order.lines.map(l => l.spec))), R.so.order && R.so.order.signoff.text);
 await put('pos/retail/fabrics/' + arch, { ...F('Archway'), archived: true });
 R.arch = await call('pos-sale', saleBody([{ productId: 'p_sofa', variantId: '', qty: 1, unitPriceCents: 900000 + 720360, discountCents: 0, spec: { fabricId: arch } }], 1620360));
 check('an archived fabric: refused on a new sale', R.arch.status === 400 && /not in the catalogue/.test(R.arch.error), R.arch);
@@ -277,7 +275,7 @@ const oTok = (/[?&]t=([\w-]+)/.exec(R.oLink.link || '') || [])[1];
 check('the order’s link: the client page, with a message to send it', R.oLink.ok && /\/pos\/track\.html\?t=/.test(R.oLink.link) && R.oLink.text.includes(R.oLink.link) && R.oLink.phone === '0825550101', R.oLink);
 R.oLink2 = await call('pos-special', { action: 'trackLink', kind: 'order', id: R.so.order.id, ...bell }); check('the same link every time', R.oLink2.link === R.oLink.link, R.oLink2.link);
 R.oView = await track({ action: 'view', t: oTok });
-check('the page: the order, its steps and the money, no costs', R.oView.kind === 'order' && R.oView.docNo === R.so.order.docNo && R.oView.status === 'quoted' && R.oView.balanceCents === total && R.oView.minDepositCents > 0 && R.oView.steps.length === 6 && R.oView.lines.length === 2 && !/costCents|signature|cashier/.test(JSON.stringify(R.oView)), R.oView);
+check('the page: the order, its steps and the money, no costs', R.oView.kind === 'order' && R.oView.docNo === R.so.order.docNo && R.oView.status === 'quoted' && R.oView.balanceCents === total && R.oView.minDepositCents === 0 && R.oView.steps.length === 6 && R.oView.lines.length === 2 && !/costCents|signature|cashier/.test(JSON.stringify(R.oView)), R.oView);
 R.badTok = await track({ action: 'view', t: 'x'.repeat(24) }); check('a made-up link: not found', R.badTok.status === 404, R.badTok);
 R.upd = await call('pos-special', { action: 'update', orderId: R.so.order.id, ...bell }); check('every WhatsApp update carries the order page', R.upd.ok && R.upd.text.includes(R.oLink.link), R.upd.text);
 const qId = 'qt-fab-' + Date.now().toString(36);

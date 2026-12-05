@@ -6,6 +6,7 @@ import { setOne, patchOne, newId, nowIso } from './db.js';
 import * as auth from './auth.js';
 import { esc, toast, field, row, val, checks, empty } from './ui.js';
 import { pricingSettings } from './pricing-terms.js';
+import { ORDER_TERMS } from './special-terms.js';
 
 export const PAYMENT_METHODS = [
   { key: 'cash', label: 'Cash' }, { key: 'card', label: 'Card' }, { key: 'eft', label: 'EFT' }, { key: 'qr', label: 'QR (SnapScan, Zapper)' },
@@ -22,7 +23,7 @@ export const defaultSettings = () => ({
   discounts: { maxPctByRole: { cashier: 5, supervisor: 15, manager: 50, owner: 100 } },
   cash: { varianceLimitCents: 5000 },
   layby: { minDepositPct: 20, termDays: 90, penaltyPct: 1, frequency: 'monthly', reminderDays: 3 },
-  specialOrder: { minDepositPct: 50, leadDays: 21 },
+  specialOrder: { leadDays: 42, terms: ORDER_TERMS },
   stock: { allowNegative: false },
   buying: { updateCostsOnReceive: true },
   xero: { autoDaily: false, accounts: {} },
@@ -239,8 +240,9 @@ export function settingsHtml(d) {
         <p class="muted">A sale rung up offline is always written (the goods have left) and flagged for the stock count. Made-to-order items are never counted.</p>
       </div>
       <div class="card"><h2>Special orders (made to order)</h2>
-        <div class="grid two">${field('Minimum deposit %', 'se-so-dep', { value: (s.specialOrder || {}).minDepositPct == null ? 50 : s.specialOrder.minDepositPct, type: 'number', min: 0, max: 100 })}${field('Usual lead time (days)', 'se-so-lead', { value: (s.specialOrder || {}).leadDays == null ? 21 : s.specialOrder.leadDays, type: 'number', min: 1 })}</div>
-        <p class="muted">The customer signs the specification off; no change of mind once it is in production.</p>
+        ${field('Usual lead time (days): sets the “Expected by” date on a new sales order', 'se-so-lead', { value: (s.specialOrder || {}).leadDays == null ? 42 : s.specialOrder.leadDays, type: 'number', min: 1 })}
+        ${field('Wording printed on the sales order', 'se-so-terms', { type: 'textarea', rows: 3, value: (s.specialOrder || {}).terms == null ? ORDER_TERMS : s.specialOrder.terms })}
+        <p class="muted">No signature and no minimum deposit on a sales order: you type what the client paid, and the client signs your own form.</p>
       </div>
       <div class="card"><h2>Deliveries</h2>
         ${(() => { const dl = s.delivery || {}; const days = Array.isArray(dl.days) && dl.days.length ? dl.days : [1, 2, 3, 4, 5, 6]; return `
@@ -305,7 +307,7 @@ export function settingsRead(w) {
     discounts: { maxPctByRole: { cashier: num('se-disc-cashier', 0, 100, 5), supervisor: num('se-disc-supervisor', 0, 100, 15), manager: num('se-disc-manager', 0, 100, 50), owner: num('se-disc-owner', 0, 100, 100) } },
     cash: { varianceLimitCents: centsOf(val(w, 'se-variance')) },
     layby: { minDepositPct: num('se-lb-dep', 0, 100, 20), termDays: num('se-lb-term', 7, 3650, 90), penaltyPct: num('se-lb-pen', 0, 1, 1), frequency: val(w, 'se-lb-freq') || 'monthly', reminderDays: num('se-lb-rem', 0, 60, 3) },
-    specialOrder: { minDepositPct: num('se-so-dep', 0, 100, 50), leadDays: num('se-so-lead', 1, 365, 21) },
+    specialOrder: { leadDays: num('se-so-lead', 1, 365, 42), terms: val(w, 'se-so-terms').slice(0, 2000) },
     delivery: { defaultFeeCents: centsOf(val(w, 'se-dl-fee')), perSlot: num('se-dl-per', 1, 100, 4), leadDays: num('se-dl-lead', 0, 30, 1), days: [...w.querySelectorAll('[data-dlday]')].filter(x => x.checked).map(x => Number(x.dataset.dlday)), slots: val(w, 'se-dl-slots').split(',').map(x => x.trim()).filter(Boolean).slice(0, 8) },
     stock: { allowNegative: val(w, 'se-stock-neg') === 'allow' },
     buying: { updateCostsOnReceive: !!w.querySelector('#se-buy-cost').checked },

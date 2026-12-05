@@ -153,7 +153,6 @@ export const actions = {
     const dep = Array.isArray(b.deposit) && b.deposit.length ? moneyNow(ctx, b.deposit, prep.total, customer) : null;
     const sg = b.signoff || {};
     const signedBy = clean(sg.signedBy, 120);
-    if (!sg.accepted || !signedBy) throw new Reject(400, 'The customer must check the specification and sign it off.');
     const signature = String(sg.signature || '').slice(0, 200000);
     if (signature && !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(signature)) throw new Reject(400, 'The signature is not a PNG.');
     const expectedAt = /^\d{4}-\d{2}-\d{2}$/.test(b.expectedAt || '') ? b.expectedAt : new Date(Date.parse(nowIso()) + ss.leadDays * 86400000).toISOString().slice(0, 10);
@@ -178,7 +177,7 @@ export const actions = {
         cashierUid: ctx.user.id, cashierName: ctx.user.name, approvers: [...prep.approvers].map(([uid, name]) => ({ uid, name })), note: clean(b.note, 300),
         ...stamp, serverReceivedAt: now, updatedAt: now
       };
-      so.signoff = { text: signoffText(ctx.entity, so), acceptedAt: now, signedBy, signature, cashierUid: ctx.user.id, cashierName: ctx.user.name };
+      so.signoff = { text: signoffText(ctx.entity, so, ss.terms), acceptedAt: now, signedBy, signature, cashierUid: ctx.user.id, cashierName: ctx.user.name };
       const { id: _id, ...data } = so;
       const writes = [num.write, { create: true, coll: 'specialOrders', id, data }];
       if (dep) { writes.push(...payRows(ctx, so, dep.pays, 0, depIds, stamp, now)); if (dep.creditUsed) writes.push({ update: true, coll: 'customers', id: customer.id, data: { storeCreditCents: (customer.storeCreditCents || 0) - dep.creditUsed, updatedAt: now } }); }

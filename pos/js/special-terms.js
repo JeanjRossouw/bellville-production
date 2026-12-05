@@ -39,24 +39,18 @@ export const fabricPriceCents = (costCents, markupPct, minCents = 0) => Math.max
 export const CANCEL_KINDS = [['customer', 'The customer cancels'], ['store', 'We cannot make it'], ['other', 'Other']];
 
 const num = (v, dflt) => (v == null || v === '' || !Number.isFinite(Number(v))) ? dflt : Number(v);
+// a sales order has no minimum deposit and no sign-off: the shop types what was paid, and the client signs the
+// shop's own form. The wording printed on the order is the shop's (Admin → Settings), by default the production time.
+export const ORDER_TERMS = 'Production takes 4 to 6 weeks.';
 export function specialSettings(s = {}) {
   const x = s.specialOrder || {};
-  return { minDepositPct: Math.min(100, Math.max(0, num(x.minDepositPct, 50))), leadDays: Math.max(1, Math.round(num(x.leadDays, 21))) };
+  return { minDepositPct: 0, leadDays: Math.max(1, Math.round(num(x.leadDays, 42))), terms: x.terms == null ? ORDER_TERMS : String(x.terms).trim().slice(0, 2000) };
 }
 const rands = (c) => 'R ' + (Math.round(c) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 export const specText = (sp) => SPEC_FIELDS.filter(f => sp && sp[f[0]]).map(f => f[1] + ' ' + sp[f[0]]).join(', ');
 
-// the sign-off: the spec read back and the terms, written once and kept on the order
-export function signoffText(entity, so) {
-  const co = entity.legalName + (entity.tradingName && entity.tradingName !== entity.legalName ? ' trading as ' + entity.tradingName : '');
-  return [
-    `Special order ${so.docNo}: ${co} will make the following to ${so.customerSnapshot.name}'s specification.`,
-    ...so.lines.map(l => `${l.qty} × ${l.name}: ${specText(l.spec) || 'as the standard product'}${l.spec && l.spec.photo ? ' (photo attached)' : ''}. ${rands(l.netCents != null ? l.netCents : l.lineTotalCents)}.`),
-    `Price ${rands(so.totalCents)}${so.vatRegistered ? ' including VAT' : ''}. Deposit ${rands(so.minDepositCents)} (${so.minDepositPct}%) to start; the balance is paid before delivery or collection. Usual lead time ${so.leadDays} days from the deposit; we will send updates as it progresses.`,
-    'I have checked the specification above (model, size, fabric, colour, legs and notes) and confirm it is what I want made. The goods are made to my specification and are not kept in stock: there is no change of mind once production has started (Consumer Protection Act, section 20(2)(b) — goods made to the consumer\'s specification). If I cancel after production has started, the deposit covers the work and materials already spent, and any further amount paid is refunded.',
-    'Workmanship and materials are guaranteed for six months from delivery; made-to-order goods delivered with a defect are repaired, replaced or refunded as the Act provides.'
-  ].join('\n');
-}
+// the wording kept on the order and printed on it: the shop's own (the production time), nothing to sign
+export const signoffText = (entity, so, terms) => String(terms == null ? ORDER_TERMS : terms).trim();
 // the WhatsApp message for a status
 export function updateText(entity, store, so, status) {
   const co = entity.tradingName || entity.legalName;
