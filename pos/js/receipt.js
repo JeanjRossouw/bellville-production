@@ -120,10 +120,10 @@ export function a4Html(m) {
   const kv = (rows) => rows.map(r => `<div class="kv2"><div class="k">${esc(r[0])}</div><div class="v">${r[1] || '&nbsp;'}</div></div>`).join('');
   const cu = m.customer || {};
   const ex = (cents, vat) => money(cents - (vat || 0));
-  // the lines as the old documents showed them: price and total excluding VAT, the VAT beside them
+  // the lines: the price and the total including VAT (as the till and the shop floor quote them), the VAT in them beside
   const lineRows = m.lines.map(l => {
     const vat = m.vat ? l.vatCents || 0 : 0;
-    const exTotal = l.lineTotalCents - vat;
+    const exTotal = l.lineTotalCents;
     const exEach = l.qty ? Math.round(exTotal / l.qty) : exTotal;
     return `<tr><td class="code">${esc(l.code || '')}</td><td>${esc(l.name)}${l.note ? '<div class="s">' + esc(l.note) + '</div>' : ''}${specLines(l.spec).map(x => '<div class="s">' + esc(x) + '</div>').join('')}${l.spec && l.spec.photo ? `<img class="spec-img" src="${l.spec.photo}" alt="">` : ''}${m.vat && l.zero ? '<div class="s">* zero-rated / exempt</div>' : ''}</td><td class="n">${l.qty}</td><td class="n">${esc(money(exEach))}</td><td class="n">${l.discountCents ? esc(money(l.discountCents)) : '0.00'}</td><td class="n">${esc(money(vat))}</td><td class="n">${esc(money(exTotal))}</td></tr>`;
   }).join('');
@@ -144,7 +144,7 @@ export function a4Html(m) {
       <div class="mid">${kv([['Contact Number', esc(cu.phone || '')], ['Contact Email', esc(cu.email || '')], ['Customer VAT No.', esc(cu.vatNo || '')], ['Reference', m.creditNote ? (m.creditNote.noReceipt ? 'No receipt · store credit' : 'Against ' + esc(m.creditNote.saleDocNo)) : esc(m.refLabel || '')]])}</div>
       <div class="right">${kv([['Date', esc(niceDate(m.date)) + (m.kind === 'slip' || m.kind === 'abridged' || m.kind === 'full' || m.kind === 'invoice' ? ' ' + esc(niceTime(m.date)) : '')], ['Salesperson', esc(m.cashier || '')], ['Status', m.awaiting ? 'Payment awaited' : m.pending ? 'Rung up offline' : m.totals ? (m.payments.length ? 'Paid' : '') : '']])}</div>
     </div>
-    <table class="lines"><thead><tr><th>Item code</th><th>Description</th><th class="n">Qty</th><th class="n">Pr. Excl.</th><th class="n">Disc.</th><th class="n">VAT</th><th class="n">Total Excl.</th></tr></thead><tbody>${lineRows}</tbody></table>
+    <table class="lines"><thead><tr><th>Item code</th><th>Description</th><th class="n">Qty</th><th class="n">Price Incl.</th><th class="n">Disc.</th><th class="n">VAT incl.</th><th class="n">Total Incl.</th></tr></thead><tbody>${lineRows}</tbody></table>
     ${m.sections.map(sec => `<div class="sec">${sec.title ? `<div class="s st">${esc(sec.title)}</div>` : ''}<table class="kv">${sec.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="n">${r[2] ? '<b>' + esc(r[1]) + '</b>' : esc(r[1])}</td></tr>`).join('')}</table></div>`).join('')}
     ${m.payments.length || m.changeCents || m.loyalty ? `<div class="pay">${m.payments.map(p => `<div>${esc(p.label)}${p.ref ? ' · ' + esc(p.ref) : ''}: ${esc(money(p.amountCents))}</div>`).join('')}${m.changeCents ? `<div>Change ${esc(money(m.changeCents))}</div>` : ''}${m.loyalty ? `<div>Points${m.loyalty.earned ? ' earned ' + m.loyalty.earned : ''}${m.loyalty.redeemed ? ' used ' + m.loyalty.redeemed : ''}${m.loyalty.balance != null ? ' · balance ' + m.loyalty.balance : ''}</div>` : ''}</div>` : ''}
     ${m.vouchers.length ? `<div class="pay">${m.vouchers.map(v => `<div>Gift voucher ${esc(money(v.amountCents))}: <b>${esc(v.code)}</b></div>`).join('')}</div>` : ''}

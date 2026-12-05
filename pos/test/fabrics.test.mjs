@@ -46,6 +46,10 @@ await prod('p_daybed', { name: 'Kendra Daybed', type: 'stock', trackStock: true,
 await prod('p_corner', { name: 'Mexico L Shape Corner', type: 'stock', trackStock: true, priceCents: 2199900, hasVariants: true, options: [{ name: 'Fabric', values: ['jamie-grey', 'acho-beige'] }] });
 await put('pos/retail/variants/vg', { productId: 'p_corner', name: 'jamie-grey', optionValues: { Fabric: 'jamie-grey' }, sku: 'MX-G', barcodes: [], priceCents: null, costCents: null, storePrices: {}, archived: false, ...srv('BF') });
 await put('pos/retail/variants/vb', { productId: 'p_corner', name: 'acho-beige', optionValues: { Fabric: 'acho-beige' }, sku: 'MX-B', barcodes: [], priceCents: null, costCents: null, storePrices: {}, archived: false, ...srv('BF') });
+// a headboard as the website has it: a variant for every size in every fabric; no sizes of its own yet
+await prod('p_hb', { name: 'Ava Headboard', category: 'Headboards', type: 'stock', trackStock: false, priceCents: 399900, hasVariants: true, options: [{ name: 'Size', values: ['Queen', 'King'] }, { name: 'Fabric', values: ['Velvet Grey'] }] });
+await put('pos/retail/variants/hbq', { productId: 'p_hb', name: 'Queen / Velvet Grey', optionValues: { Size: 'Queen', Fabric: 'Velvet Grey' }, sku: 'AVA-Q', barcodes: [], priceCents: 499900, costCents: null, storePrices: {}, archived: false, ...srv('BF') });
+await put('pos/retail/variants/hbk', { productId: 'p_hb', name: 'King / Velvet Grey', optionValues: { Size: 'King', Fabric: 'Velvet Grey' }, sku: 'AVA-K', barcodes: [], priceCents: 599900, costCents: null, storePrices: {}, archived: false, ...srv('BF') });
 await put('pos/retail/customers/c1', { name: 'Thandi Mokoena', phone: '0825550101', email: '', vatNo: '', address: { line1: '5 Lane', city: 'Parow' }, accountEnabled: false, creditLimitCents: 0, storeCreditCents: 0, accountBalanceCents: 0, notes: '', archived: false, ...srv('BF') });
 await put('pos/retail/customers/c_na', { name: 'Jean Test', phone: '0825550202', email: '', vatNo: '', address: {}, accountEnabled: false, creditLimitCents: 0, storeCreditCents: 0, accountBalanceCents: 0, notes: 'keep me', tags: ['vip'], archived: false, ...srv('BF') });
 await put('pos/retail/customers/c_na2', { name: 'Mia Test', phone: '0825550303', email: '', vatNo: '', address: {}, accountEnabled: false, creditLimitCents: 0, storeCreditCents: 0, accountBalanceCents: 0, notes: '', archived: false, ...srv('BF') });
@@ -169,10 +173,8 @@ await p.click('[data-act=sl-void]'); await p.waitForSelector('#vd-reason'); awai
 await pickCust('0825550202');
 await p.click('.pos-tile:has-text("Mexico L Shape Corner")'); await p.waitForSelector('[data-frame]'); await p.click('[data-frame]'); await p.waitForSelector('input[name=fb-how]');
 await p.fill('#ln-fab2 .fb-pick-q', 'Customer’s own linen'); await p.waitForTimeout(200); await p.click('#modal-ok'); await p.waitForTimeout(400);
-await p.click('[data-act=sl-special]'); await p.waitForSelector('#modal #so-pad');
+await p.click('[data-act=sl-special]'); await p.waitForSelector('#modal #so-dep');
 R.soClient = await txt('#modal .so-client'); check('the sales order shows the client, no address boxes', /Jean Test/.test(R.soClient) && /0825550202/.test(R.soClient) && /No address yet: needed at the hand-over/.test(R.soClient) && !(await p.$('#so-a1')), R.soClient);
-await p.uncheck('#so-depnow'); await p.check('#so-accept');
-{ const box = await p.locator('#so-pad').boundingBox(); await p.mouse.move(box.x + 20, box.y + 40); await p.mouse.down(); await p.mouse.move(box.x + 150, box.y + 70, { steps: 8 }); await p.mouse.up(); }
 await p.click('#modal-ok'); R.soOk = await toast();
 check('over R 5 000 with no address: the sales order opens (no tax invoice yet)', /Sales order BF-SO-\d+/.test(R.soOk), R.soOk);
 const soNa = (await coll('specialOrders')).find(o => o.customerId === 'c_na');
@@ -180,6 +182,31 @@ if (await p.locator('#modal').count()) { await p.click('#modal-ok'); await p.wai
 await pickCust('0825550303');
 await p.click('[data-act=sl-delivery]'); await p.waitForSelector('#dl-line1'); await p.fill('#dl-line1', '7 Elm Rd'); await p.fill('#dl-city', 'Bellville'); await p.fill('#dl-fee', '0'); await p.click('#modal-ok'); R.dlKeep = await toast();
 const cna2 = await one('customers/c_na2'); check('Delivery keeps the address on a customer who had none', /address is kept on Mia Test/.test(R.dlKeep) && cna2.address.line1 === '7 Elm Rd' && cna2.address.city === 'Bellville', [R.dlKeep, cna2.address]);
+
+// ---- headboards by size: the five sizes with a frame price and the metres, set on one sheet; the till offers the sizes, then the fabric
+await nav('products'); await p.fill('#pr-q', 'headboard'); await p.waitForTimeout(500);
+await p.click('[data-act=pr-sizes]'); await p.waitForSelector('.fs-grid');
+R.grid = await txt('#modal'); check('the sheet: the design, the five sizes', /Ava Headboard/.test(R.grid) && /Single/i.test(R.grid) && /Three Quarter/i.test(R.grid) && /Double/i.test(R.grid) && /Queen/i.test(R.grid) && /King/i.test(R.grid) && !/Kendra/.test(R.grid), R.grid.slice(0, 300));
+await p.fill('[data-f-frame="Single"]', '1200'); await p.fill('[data-f-m="Single"]', '1.5'); await p.fill('[data-f-frame="Queen"]', '1800'); await p.fill('[data-f-m="Queen"]', '2.5'); await p.fill('[data-f-m="King"]', '3');
+await p.click('[data-fill]'); await p.waitForTimeout(300);
+await p.fill('[data-g="p_hb"] [data-g-frame="King"]', '2200');
+await p.click('#modal-ok'); R.gridOk = await toast();
+const hb = await one('products/p_hb');
+check('saved on the design: Single, Queen and King with frame price and metres', /Sizes saved on 1 design/.test(R.gridOk) && JSON.stringify(hb.frameSizes) === JSON.stringify([{ size: 'Single', framePriceCents: 120000, fabricMetres: 1.5 }, { size: 'Queen', framePriceCents: 180000, fabricMetres: 2.5 }, { size: 'King', framePriceCents: 220000, fabricMetres: 3 }]), [R.gridOk, hb.frameSizes]);
+await p.fill('#pr-q', ''); await nav('sell'); await p.waitForTimeout(600);
+await p.click('.pos-tile:has-text("Ava Headboard")'); await p.waitForSelector('[data-size]');
+R.sizes = await txt('#modal'); check('the till offers the sizes with frame and metres, not the website options', /Single frame R 1,200\.00 · 1\.5 m fabric/.test(R.sizes) && /Queen frame R 1,800\.00 · 2\.5 m fabric/.test(R.sizes) && /King frame R 2,200\.00 · 3 m fabric/.test(R.sizes) && !/Velvet Grey/.test(R.sizes) && /As on the website \(2 options\)/i.test(R.sizes), R.sizes);
+await p.click('[data-size]:has-text("Queen")'); await p.waitForSelector('#fb-size');
+await p.fill('#ln-fab2 .fb-pick-q', 'acap'); await p.waitForTimeout(200); await p.click('#ln-fab2 .fb-pick-row:has-text("Acapella")'); await p.waitForTimeout(200);
+R.hbTot = await txt('#fb-total'); check('Queen: frame R 1,800 + 2.5 m × R 1,086.75 = R 4,516.88', /R 4,516\.88/.test(R.hbTot), R.hbTot);
+await p.selectOption('#fb-size', 'King'); await p.waitForTimeout(200);
+R.hbTot2 = await txt('#fb-total'); R.hbNote = await txt('#ln-fab2 .fb-pick-note'); check('King instead: frame R 2,200 + 3 m × R 1,086.75 = R 5,460.25', /R 5,460\.25/.test(R.hbTot2) && /3 m × R 1,086\.75/.test(R.hbNote), [R.hbTot2, R.hbNote]);
+await p.click('#modal-ok'); await p.waitForTimeout(400);
+const hl = (await cartLines()).find(l => l.productId === 'p_hb');
+check('the line: Ava Headboard · King, R 5,460.25, made to order, the size and fabric on the spec', hl && hl.name === 'Ava Headboard · King' && hl.unitPriceCents === 546025 && hl.type === 'mto' && !hl.trackStock && !hl.variantId && hl.spec.size === 'King' && hl.spec.frame === true && hl.spec.fabricId === F('Acapella').id, hl);
+await p.click('.pos-tile:has-text("Ava Headboard")'); await p.waitForSelector('[data-web]'); await p.click('[data-web]'); await p.waitForSelector('[data-v]');
+R.web = await txt('#modal'); check('the website options are still one tap away', /Queen \/ Velvet Grey/.test(R.web) && /R 4,999\.00/.test(R.web) && !(await p.$('[data-frame]')), R.web);
+await p.click('#modal-ok'); await p.waitForTimeout(300);
 
 // ---- the server prices it again
 const call = async (fn, body, token = cas.idToken) => { const r = await fetch(FN + fn, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
@@ -206,6 +233,17 @@ R.setAddr = await call('pos-customer', { action: 'address', customerId: 'c_na', 
 const cna = await one('customers/c_na'); check('the address kept on the customer, nothing else touched', R.setAddr.ok && cna.address.line1 === '9 Oak St' && cna.notes === 'keep me' && cna.tags.join() === 'vip', cna);
 R.ho = await call('pos-special', { action: 'deliver', orderId: soNa.id, saleId: 'sos-na2-' + Date.now().toString(36), signedBy: 'Jean Test', ...bell });
 check('with the address: handed over, the tax invoice carries it', R.ho.ok && R.ho.sale && R.ho.sale.customerSnapshot.address.line1 === '9 Oak St', R.ho.error || R.ho.sale);
+// headboards by size: the server prices the size's frame + its metres, and wants one of the sizes
+R.hbK = await call('pos-sale', saleBody([{ productId: 'p_hb', variantId: '', qty: 1, unitPriceCents: 546025, discountCents: 0, spec: { frame: true, size: 'King', fabricId: acap } }], 546025));
+check('King in Acapella sold at R 5,460.25: named by its size, 3 m, made to order', R.hbK.ok && R.hbK.lines[0].name === 'Ava Headboard · King' && R.hbK.lines[0].type === 'mto' && R.hbK.lines[0].spec.size === 'King' && R.hbK.lines[0].spec.framePriceCents === 220000 && R.hbK.lines[0].spec.fabricMetres === 3 && R.hbK.lines[0].spec.fabricCents === 326025 && !!R.hbK.salesOrder, R.hbK.error || R.hbK.lines);
+R.hbQ = await call('pos-sale', saleBody([{ productId: 'p_hb', variantId: '', qty: 1, unitPriceCents: 180000, discountCents: 0, spec: { frame: true, size: 'queen', fabric: 'Own linen' } }], 180000));
+check('Queen in the customer’s own fabric: the frame, R 1,800', R.hbQ.ok && R.hbQ.lines[0].name === 'Ava Headboard · Queen' && R.hbQ.lines[0].spec.fabricCents === 0, R.hbQ.error || R.hbQ.lines);
+R.hbD = await call('pos-sale', saleBody([{ productId: 'p_hb', variantId: '', qty: 1, unitPriceCents: 180000, discountCents: 0, spec: { frame: true, size: 'Double' } }], 180000));
+check('a size it is not sold in: refused, the sizes named', R.hbD.status === 400 && /choose one of the sizes of Ava Headboard \(Single, Queen, King\)/.test(R.hbD.error || ''), R.hbD);
+R.hbLow = await call('pos-sale', saleBody([{ productId: 'p_hb', variantId: '', qty: 1, unitPriceCents: 400000, discountCents: 0, spec: { frame: true, size: 'King', fabricId: acap } }], 400000));
+check('King under its price: refused', R.hbLow.status === 403, R.hbLow);
+R.hbV = await call('pos-sale', saleBody([{ productId: 'p_hb', variantId: 'hbq', qty: 1, unitPriceCents: 499900, discountCents: 0 }], 499900));
+check('the website option still sells as shown', R.hbV.ok && R.hbV.lines[0].name === 'Ava Headboard · Queen / Velvet Grey', R.hbV.error || R.hbV.lines);
 R.cheap = await call('pos-sale', saleBody([{ productId: 'p_daybed', variantId: '', qty: 1, unitPriceCents: 1400000, discountCents: 0, spec: { frame: true } }], 1400000));
 check('under the frame price: refused', R.cheap.status === 403, R.cheap);
 R.tamper = await call('pos-sale', saleBody([{ productId: 'p_sofa', variantId: '', qty: 1, unitPriceCents: 900000, discountCents: 0, spec: { fabricId: acap } }], 900000));
@@ -220,7 +258,7 @@ R.so = await call('pos-special', { action: 'open', orderId: 'so-fab-' + Date.now
   saleDiscountCents: 0, totals: { totalCents: total, vatCents: vatIn(total, 1500) }, deposit: [], signoff: { accepted: true, signedBy: 'T Mokoena', signature: sig }, ...bell });
 const L = R.so.order && R.so.order.lines;
 check('a custom order in Ticino: 8 m × R 250 on the 2 seater, 11 m (the product’s) on the 3 seater', R.so.ok && L[0].spec.fabricCents === 200000 && L[0].spec.fabricMetres === 8 && L[0].spec.fabric === 'Ticino (Adventure) · U&G Fabrics' && L[0].spec.colour === 'Sand' && L[1].spec.fabricCents === 275000 && L[1].spec.fabricMetres === 11 && R.so.order.totalCents === total, R.so.error || L);
-check('the sign-off reads the fabric back', R.so.order && /Fabric Ticino \(Adventure\) · U&G Fabrics/.test(R.so.order.signoff.text), R.so.order && R.so.order.signoff.text);
+check('the order keeps the production wording, the fabric on the spec', R.so.order && R.so.order.signoff.text === 'Production takes 4 to 6 weeks.' && /Ticino \(Adventure\) · U&G Fabrics/.test(JSON.stringify(R.so.order.lines.map(l => l.spec))), R.so.order && R.so.order.signoff.text);
 await put('pos/retail/fabrics/' + arch, { ...F('Archway'), archived: true });
 R.arch = await call('pos-sale', saleBody([{ productId: 'p_sofa', variantId: '', qty: 1, unitPriceCents: 900000 + 720360, discountCents: 0, spec: { fabricId: arch } }], 1620360));
 check('an archived fabric: refused on a new sale', R.arch.status === 400 && /not in the catalogue/.test(R.arch.error), R.arch);
@@ -237,7 +275,7 @@ const oTok = (/[?&]t=([\w-]+)/.exec(R.oLink.link || '') || [])[1];
 check('the order’s link: the client page, with a message to send it', R.oLink.ok && /\/pos\/track\.html\?t=/.test(R.oLink.link) && R.oLink.text.includes(R.oLink.link) && R.oLink.phone === '0825550101', R.oLink);
 R.oLink2 = await call('pos-special', { action: 'trackLink', kind: 'order', id: R.so.order.id, ...bell }); check('the same link every time', R.oLink2.link === R.oLink.link, R.oLink2.link);
 R.oView = await track({ action: 'view', t: oTok });
-check('the page: the order, its steps and the money, no costs', R.oView.kind === 'order' && R.oView.docNo === R.so.order.docNo && R.oView.status === 'quoted' && R.oView.balanceCents === total && R.oView.minDepositCents > 0 && R.oView.steps.length === 6 && R.oView.lines.length === 2 && !/costCents|signature|cashier/.test(JSON.stringify(R.oView)), R.oView);
+check('the page: the order, its steps and the money, no costs', R.oView.kind === 'order' && R.oView.docNo === R.so.order.docNo && R.oView.status === 'quoted' && R.oView.balanceCents === total && R.oView.minDepositCents === 0 && R.oView.steps.length === 6 && R.oView.lines.length === 2 && !/costCents|signature|cashier/.test(JSON.stringify(R.oView)), R.oView);
 R.badTok = await track({ action: 'view', t: 'x'.repeat(24) }); check('a made-up link: not found', R.badTok.status === 404, R.badTok);
 R.upd = await call('pos-special', { action: 'update', orderId: R.so.order.id, ...bell }); check('every WhatsApp update carries the order page', R.upd.ok && R.upd.text.includes(R.oLink.link), R.upd.text);
 const qId = 'qt-fab-' + Date.now().toString(36);

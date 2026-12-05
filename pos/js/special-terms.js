@@ -19,34 +19,38 @@ export const SALES_NEXT = { open: ['inProduction', 'ready', 'cancelled'], inProd
 // never under the lowest price per metre (incl. VAT)
 export const FABRIC_MARKUP = 80, FABRIC_MIN_CENTS = 25000;
 export const fabricLabel = (f) => (f.design || '') + (f.collection && String(f.collection).toLowerCase() !== String(f.design || '').toLowerCase() ? ' (' + f.collection + ')' : '') + (f.supplier ? ' · ' + f.supplier : '');
-export const fabricMetresOf = (p, v) => { const m = Number(v && v.fabricMetres != null && v.fabricMetres !== '' ? v.fabricMetres : p && p.fabricMetres); return Number.isFinite(m) && m > 0 ? m : 0; };
-// a couch's frame price (the variant's, else the product's): it without fabric, for a fabric of the customer's choice
-export const framePriceOf = (p, v) => { const c = Number(v && v.framePriceCents != null && v.framePriceCents !== '' ? v.framePriceCents : p && p.framePriceCents); return Number.isFinite(c) && c > 0 ? Math.round(c) : 0; };
-// a product a fabric can be chosen for: made to order, or a stocked couch with a frame price or fabric metres
-export const upholsteredOf = (p, v) => !!p && (p.type === 'mto' || (p.type === 'stock' && (framePriceOf(p, v) > 0 || fabricMetresOf(p, v) > 0)));
+// sizes: a design sold by size (a headboard: Single … King), each size with its frame price and the metres of
+// fabric it takes, kept on the product as frameSizes [ { size, framePriceCents, fabricMetres } ]. The till offers
+// the sizes instead of the website's size-and-fabric options; the fabric is then chosen from the catalogue.
+export const FRAME_SIZES = ['Single', 'Three Quarter', 'Double', 'Queen', 'King'];
+const sizeKey = (s) => String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
+export const frameSizesOf = (p) => (p && Array.isArray(p.frameSizes) ? p.frameSizes : []).filter(z => z && sizeKey(z.size) && Number(z.framePriceCents) > 0)
+  .map(z => ({ size: String(z.size).trim(), framePriceCents: Math.round(Number(z.framePriceCents)), fabricMetres: Number(z.fabricMetres) > 0 ? Number(z.fabricMetres) : 0 }));
+export const frameSizeOf = (p, size) => (size ? frameSizesOf(p).find(z => sizeKey(z.size) === sizeKey(size)) : null) || null;
+// the size a line was sold in: only a frame line without a variant can be one of the product's sizes
+export const lineSize = (p, v, spec) => (!v && spec && spec.frame && frameSizeOf(p, spec.size)) || null;
+export const fabricMetresOf = (p, v, size) => { const z = !v && frameSizeOf(p, size); if (z) return z.fabricMetres; const m = Number(v && v.fabricMetres != null && v.fabricMetres !== '' ? v.fabricMetres : p && p.fabricMetres); return Number.isFinite(m) && m > 0 ? m : 0; };
+// a couch's frame price (the size's, else the variant's, else the product's): it without fabric, for a fabric of the customer's choice
+export const framePriceOf = (p, v, size) => { const z = !v && frameSizeOf(p, size); if (z) return z.framePriceCents; const c = Number(v && v.framePriceCents != null && v.framePriceCents !== '' ? v.framePriceCents : p && p.framePriceCents); return Number.isFinite(c) && c > 0 ? Math.round(c) : 0; };
+// a product a fabric can be chosen for: made to order, or a stocked couch with a frame price or fabric metres, or one sold by size
+export const upholsteredOf = (p, v, size) => !!p && (p.type === 'mto' || (p.type === 'stock' && (framePriceOf(p, v, size) > 0 || fabricMetresOf(p, v, size) > 0)) || (!v && !!frameSizeOf(p, size)));
 export const fabricCentsFor = (metres, perMetreCents) => Math.round((Number(metres) || 0) * (Number(perMetreCents) || 0));
 export const fabricPriceCents = (costCents, markupPct, minCents = 0) => Math.max(Math.round(Number(minCents) || 0), Math.round((Number(costCents) || 0) * (100 + (Number(markupPct) || 0)) * 115 / 10000));
 export const CANCEL_KINDS = [['customer', 'The customer cancels'], ['store', 'We cannot make it'], ['other', 'Other']];
 
 const num = (v, dflt) => (v == null || v === '' || !Number.isFinite(Number(v))) ? dflt : Number(v);
+// a sales order has no minimum deposit and no sign-off: the shop types what was paid, and the client signs the
+// shop's own form. The wording printed on the order is the shop's (Admin → Settings), by default the production time.
+export const ORDER_TERMS = 'Production takes 4 to 6 weeks.';
 export function specialSettings(s = {}) {
   const x = s.specialOrder || {};
-  return { minDepositPct: Math.min(100, Math.max(0, num(x.minDepositPct, 50))), leadDays: Math.max(1, Math.round(num(x.leadDays, 21))) };
+  return { minDepositPct: 0, leadDays: Math.max(1, Math.round(num(x.leadDays, 42))), terms: x.terms == null ? ORDER_TERMS : String(x.terms).trim().slice(0, 2000) };
 }
 const rands = (c) => 'R ' + (Math.round(c) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 export const specText = (sp) => SPEC_FIELDS.filter(f => sp && sp[f[0]]).map(f => f[1] + ' ' + sp[f[0]]).join(', ');
 
-// the sign-off: the spec read back and the terms, written once and kept on the order
-export function signoffText(entity, so) {
-  const co = entity.legalName + (entity.tradingName && entity.tradingName !== entity.legalName ? ' trading as ' + entity.tradingName : '');
-  return [
-    `Special order ${so.docNo}: ${co} will make the following to ${so.customerSnapshot.name}'s specification.`,
-    ...so.lines.map(l => `${l.qty} × ${l.name}: ${specText(l.spec) || 'as the standard product'}${l.spec && l.spec.photo ? ' (photo attached)' : ''}. ${rands(l.netCents != null ? l.netCents : l.lineTotalCents)}.`),
-    `Price ${rands(so.totalCents)}${so.vatRegistered ? ' including VAT' : ''}. Deposit ${rands(so.minDepositCents)} (${so.minDepositPct}%) to start; the balance is paid before delivery or collection. Usual lead time ${so.leadDays} days from the deposit; we will send updates as it progresses.`,
-    'I have checked the specification above (model, size, fabric, colour, legs and notes) and confirm it is what I want made. The goods are made to my specification and are not kept in stock: there is no change of mind once production has started (Consumer Protection Act, section 20(2)(b) — goods made to the consumer\'s specification). If I cancel after production has started, the deposit covers the work and materials already spent, and any further amount paid is refunded.',
-    'Workmanship and materials are guaranteed for six months from delivery; made-to-order goods delivered with a defect are repaired, replaced or refunded as the Act provides.'
-  ].join('\n');
-}
+// the wording kept on the order and printed on it: the shop's own (the production time), nothing to sign
+export const signoffText = (entity, so, terms) => String(terms == null ? ORDER_TERMS : terms).trim();
 // the WhatsApp message for a status
 export function updateText(entity, store, so, status) {
   const co = entity.tradingName || entity.legalName;

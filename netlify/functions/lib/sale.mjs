@@ -5,7 +5,7 @@
 //   prepareSale(ctx, b, opts)    prices every line, checks discounts, overrides, totals, VAT and tenders; no writes
 //   saleWrites(tx, ctx, prep, saleId, b)   inside a transaction: the number, stock, vouchers; → { writes, result }
 //   runSale(ctx, b, { more })    the transaction loop; `more(tx)` adds writes (an exchange's credit note) and a result
-import { SPEC_FIELDS, fabricLabel, fabricMetresOf, fabricCentsFor, framePriceOf, upholsteredOf } from '../../../pos/js/special-terms.js';
+import { SPEC_FIELDS, fabricLabel, fabricMetresOf, fabricCentsFor, framePriceOf, upholsteredOf, lineSize, frameSizesOf } from '../../../pos/js/special-terms.js';
 import { Reject, clean, randomId, nowIso, rank, getDoc, query, commit, beginTransaction, rollback, serverStamp, loginOf, loadUser, inEntity, inStore, verifyOverrideToken, loadDevice, createDoc, patchDoc } from './pos.mjs';
 import { vatIn, rateOn, rateFor, lineTotals, roundTo10c } from '../../../pos/js/money.js';
 import { loyaltySettings, tierFor, earnPoints, pointsFor, sweep, earnLot, redeem, compactLots, blankLoyalty, blankStats } from '../../../pos/js/loyalty-terms.js';
@@ -227,7 +227,8 @@ export async function prepareSale(ctx, b, opts = {}) {
       p = await getDoc('products', clean(l.productId, 60));
       if (!p || p.entityId !== ctx.entityId || (p.archived && !opts.trusted)) throw new Reject(400, `Line ${n}: that product is not for sale here.`);
       if (l.variantId) { v = await getDoc('variants', clean(l.variantId, 60)); if (!v || v.productId !== p.id || v.archived) throw new Reject(400, `Line ${n}: that variant is not for sale.`); }
-      else if (p.hasVariants) throw new Reject(400, `Line ${n}: ${p.name} needs a variant.`);
+      // a design sold by size (a headboard: Single … King) needs no variant: its size is on the specification
+      else if (p.hasVariants && !lineSize(p, null, l.spec)) throw new Reject(400, frameSizesOf(p).length && l.spec && l.spec.frame ? `Line ${n}: choose one of the sizes of ${p.name} (${frameSizesOf(p).map(z => z.size).join(', ')}).` : `Line ${n}: ${p.name} needs a variant.`);
       listPrice = await priceOf(ctx, p, v); name = p.name + (v ? ' · ' + v.name : ''); vatClass = p.vatClass || 'standard'; type = p.type || 'stock';
       trackStock = p.trackStock !== false && type === 'stock'; costCents = (v && v.costCents != null ? v.costCents : p.costCents) || 0; itemId = v ? v.id : p.id;
       // a hand-over (the server's own, trusted body) says which lines the order had made to order: no stock is taken for those
@@ -240,14 +241,15 @@ export async function prepareSale(ctx, b, opts = {}) {
     // its price) + the metres it takes × the catalogue fabric's price per metre (nothing for the customer's own fabric).
     // A stocked couch made in another fabric is made for the customer: a made-to-order line, no stock taken.
     let fabricCharge = null;
-    if (upholsteredOf(p, v) && l.spec && typeof l.spec === 'object' && (l.spec.fabricId || l.spec.frame)) {
+    const sized = p && l.spec && typeof l.spec === 'object' ? lineSize(p, v, l.spec) : null, sz = sized ? sized.size : '';
+    if (upholsteredOf(p, v, sz) && l.spec && typeof l.spec === 'object' && (l.spec.fabricId || l.spec.frame)) {
       let f = null; const fid = clean(l.spec.fabricId, 60);
       if (fid) { f = await getDoc('fabrics', fid); if (!f || f.entityId !== ctx.entityId || (f.archived && !opts.trusted)) throw new Reject(400, `Line ${n}: that fabric is not in the catalogue.`); }
-      const frame = framePriceOf(p, v), metres = f ? fabricMetresOf(p, v) : 0, perMetre = f ? int(f.priceCents) || 0 : 0;
+      const frame = framePriceOf(p, v, sz), metres = f ? fabricMetresOf(p, v, sz) : 0, perMetre = f ? int(f.priceCents) || 0 : 0;
       fabricCharge = { fabricId: f ? fid : '', fabric: f ? fabricLabel(f) : clean(l.spec.fabric, 120), fabricMetres: metres, fabricPerMetreCents: perMetre, fabricCents: fabricCentsFor(metres, perMetre), frame: frame > 0, framePriceCents: frame };
       listPrice = (frame > 0 ? frame : listPrice) + fabricCharge.fabricCents;
-      if (frame > 0) name = p.name + ' · frame';   // the fabric is on the spec, not the variant's
-      if (type === 'stock') { type = 'mto'; trackStock = false; }
+      if (frame > 0) name = p.name + (sized ? ' · ' + sized.size : ' · frame');   // the fabric is on the spec, not the variant's
+      if (type === 'stock' || sized) { type = 'mto'; trackStock = false; }
     }
     // the price: the list price, or an override a manager approved
     let unit = int(l.unitPriceCents), override = null;

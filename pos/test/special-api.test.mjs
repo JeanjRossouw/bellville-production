@@ -16,6 +16,7 @@ const S = REPO + '/pos/test';
 const PID = 'factory-manager-ece82', FS = 'http://127.0.0.1:8085', AU = 'http://127.0.0.1:9099';
 const FN = 'http://localhost:8788/.netlify/functions/';
 const R = {}, fails = [];
+process.on('uncaughtException', (e) => { console.log(JSON.stringify({ fails, crash: String(e && e.stack || e).slice(0, 400) }, null, 1)); process.exit(1); });
 const check = (n, c, x) => { if (!c) fails.push(n + (x !== undefined ? ' — ' + JSON.stringify(x).slice(0, 300) : '')); };
 process.on('unhandledRejection', (e) => { console.log(JSON.stringify({ fails, ...R, crash: String(e && e.message || e) }, null, 1)); process.exit(1); });
 const toFs = (v) => v === null ? { nullValue: null } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : typeof v === 'string' ? { stringValue: v } : Array.isArray(v) ? { arrayValue: { values: v.map(toFs) } } : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toFs(x)])) } };
@@ -58,32 +59,32 @@ const sig = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 const photo = sig;
 const spec = { size: '2.4 m', fabric: 'Linen look', colour: 'Charcoal', legs: 'Oak, tapered', notes: 'Firm seat', photo };
 const sofa = (sp = spec) => [{ productId: 'p_sofa', variantId: '', qty: 1, unitPriceCents: 1500000, discountCents: 0, spec: sp }];
-const openBody = (lines, total, deposit, o = {}) => ({ action: 'open', orderId: 'so-' + Date.now().toString(36) + '-' + (++n), clientCreatedAt: new Date().toISOString(), customerId: 'c1', lines, saleDiscountCents: 0, totals: { totalCents: total, vatCents: vatIn(total, 1500) }, deposit, signoff: { accepted: true, signedBy: 'T Mokoena', signature: sig }, ...bell, ...o });
+const openBody = (lines, total, deposit, o = {}) => ({ action: 'open', orderId: 'so-' + Date.now().toString(36) + '-' + (++n), clientCreatedAt: new Date().toISOString(), customerId: 'c1', lines, saleDiscountCents: 0, totals: { totalCents: total, vatCents: vatIn(total, 1500) }, deposit, ...bell, ...o });
 
 // ---- opening: refusals
 R.noCust = await call('pos-special', openBody(sofa(), 1500000, [], { customerId: '' })); check('no customer: refused', R.noCust.status === 400 && /customer/.test(R.noCust.error), R.noCust);
-R.stock = await call('pos-special', openBody([...sofa(), { productId: 'p_cushion', variantId: '', qty: 1, unitPriceCents: 19900, discountCents: 0 }], 1519900, [], { signoff: { accepted: false, signedBy: 'x' } })); check('a stock item may go on a sales order (order-stock-api.test.mjs): it is the missing sign-off that stops this one', R.stock.status === 400 && /sign/.test(R.stock.error) && !/made-to-order/.test(R.stock.error), R.stock);
-R.unsigned = await call('pos-special', openBody(sofa(), 1500000, [], { signoff: { accepted: false, signedBy: 'x' } })); check('unsigned spec: refused', R.unsigned.status === 400 && /sign/.test(R.unsigned.error), R.unsigned);
+// no sign-off and no minimum deposit: every order below opens without a signature (the client signs the shop's own form)
+
 R.bigPhoto = await call('pos-special', openBody(sofa({ ...spec, photo: 'data:image/jpeg;base64,' + 'A'.repeat(400000) }), 1500000, [])); check('a photo over 300 KB is refused', R.bigPhoto.status === 400 && /300 KB/.test(R.bigPhoto.error), R.bigPhoto);
 
 // ---- quoted with a small deposit; the deposit reached later; it goes to the factory only when a supervisor sends it
-R.open = await call('pos-special', openBody(sofa(), 1500000, [{ method: 'card', amountCents: 300000, cardLast4: '4242', approvalCode: '123456' }]));
+R.open = await call('pos-special', openBody(sofa(), 1500000, []));
 const O = R.open.order || {};
-check('opened as BF-SO-000001, quoted (deposit under 50%)', R.open.ok && O.docNo === 'BF-SO-000001' && O.status === 'quoted' && O.minDepositCents === 750000 && O.paidCents === 300000 && O.balanceCents === 1200000 && O.depositCents === 300000, R.open.error || [O.docNo, O.status, O.minDepositCents]);
+check('opened as BF-SO-000001 with nothing paid: no minimum deposit, waiting for the first payment', R.open.ok && O.docNo === 'BF-SO-000001' && O.status === 'quoted' && O.minDepositCents === 0 && O.paidCents === 0 && O.balanceCents === 1500000, R.open.error || [O.docNo, O.status, O.minDepositCents]);
 check('the spec kept, model from the product, photo kept', O.lines[0].spec.model === 'Custom Sofa' && O.lines[0].spec.fabric === 'Linen look' && O.lines[0].spec.photo === photo, O.lines[0].spec);
-check('the sign-off reads the spec back with the no-change-of-mind clause', /Fabric Linen look, Colour Charcoal, Legs Oak, tapered/.test(O.signoff.text) && /no change of mind once production has started/.test(O.signoff.text) && /section 20\(2\)\(b\)/.test(O.signoff.text) && /Deposit R 7,500\.00 \(50%\)/.test(O.signoff.text) && O.signoff.signedBy === 'T Mokoena', O.signoff && O.signoff.text);
+check('the order keeps the production wording, nothing signed', O.signoff.text === 'Production takes 4 to 6 weeks.' && !O.signoff.signedBy && !O.signoff.signature, O.signoff);
 check('expected 21 days out', O.expectedAt === new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10), O.expectedAt);
-let pays = await listColl('payments'); check('the deposit is a payment row', pays.some(p => p.docType === 'specialOrder' && p.docNo === 'BF-SO-000001' && p.instalment === 0 && p.amountCents === 300000), pays);
+let pays = await listColl('payments'); check('no payment row yet', !pays.some(p => p.docNo === 'BF-SO-000001'), pays);
 check('nothing at the factory while quoted', (await listAt('companies/CPTEST/orders')).length === 0 && !O.factory);
 R.cos = await call('pos-special', { action: 'factoryCompanies', entityId: 'BF' }, own.idToken); check('the owner sees the factory companies and the link', R.cos.ok && R.cos.companies.some(c => c.id === 'CPTEST' && c.name === 'Couch Potato Test') && R.cos.linked.companyId === 'CPTEST', R.cos);
 R.cosCas = await call('pos-special', { action: 'factoryCompanies', entityId: 'BF' }); check('not a cashier', R.cosCas.status === 403, R.cosCas);
 R.sendEarly = await call('pos-special', { action: 'factorySend', orderId: O.id, ...bell }, sup.idToken); check('cannot be sent before the deposit', R.sendEarly.status === 409 && /deposit/.test(R.sendEarly.error), R.sendEarly);
 R.cashOffice = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: 'sp-' + Date.now().toString(36) + '-0', tenders: [{ method: 'cash', amountCents: 450000, tenderedCents: 450000 }], clientCreatedAt: new Date().toISOString(), ...bell });
 check('cash away from an open register is refused (it would miss the cash-up)', R.cashOffice.status === 400 && /open register/.test(R.cashOffice.error), R.cashOffice);
-R.cardNoProof = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: 'sp-' + Date.now().toString(36) + '-0b', tenders: [{ method: 'card', amountCents: 450000 }], clientCreatedAt: new Date().toISOString(), ...bell });
-check('a card payment without the slip\'s approval code and last 4 is refused', R.cardNoProof.status === 400 && /approval code/.test(R.cardNoProof.error), R.cardNoProof);
-R.pay1 = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: 'sp-' + Date.now().toString(36) + '-1', tenders: [{ method: 'card', amountCents: 450000, cardLast4: '4242', approvalCode: '654321' }], clientCreatedAt: new Date().toISOString(), ...bell });
-check('R 4 500 more: the deposit reached, an update due', R.pay1.ok && R.pay1.order.status === 'depositPaid' && R.pay1.order.paidCents === 750000 && R.pay1.order.depositCents === 750000 && R.pay1.order.updateDue === true && R.pay1.order.history.length === 2, R.pay1.error || R.pay1.order);
+// (a card payment asks for nothing to type: the slip stays in the till's records)
+
+R.pay1 = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: 'sp-' + Date.now().toString(36) + '-1', tenders: [{ method: 'card', amountCents: 750000, cardLast4: '4242', approvalCode: '654321' }], clientCreatedAt: new Date().toISOString(), ...bell });
+check('the first payment, R 7 500: deposit paid (any amount starts it), an update due', R.pay1.ok && R.pay1.order.status === 'depositPaid' && R.pay1.order.paidCents === 750000 && R.pay1.order.updateDue === true && R.pay1.order.history.length === 1, R.pay1.error || R.pay1.order);
 check('the deposit paid sends nothing: the order stays at the till until someone sends it', !(R.pay1.order.factory && (R.pay1.order.factory.orders || []).length) && (await listAt('companies/CPTEST/orders')).length === 0, R.pay1.order.factory);
 R.sched = await call('pos-factory-sync', {}); check('the schedule does not send it either', R.sched.ok && (await listAt('companies/CPTEST/orders')).length === 0 && !((await getDoc('pos/retail/specialOrders/' + O.id)).factory || {}).orders, R.sched);
 R.sendCas = await call('pos-special', { action: 'factorySend', orderId: O.id, ...bell }); check('a cashier cannot send it to the factory', R.sendCas.status === 403, R.sendCas);
@@ -122,7 +123,7 @@ check('an EFT needs its reference', R.eftNoRef.status === 400 && /reference/.tes
 const eftId = 'sp-' + Date.now().toString(36) + '-2';
 R.pay2 = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: eftId, tenders: [{ method: 'eft', amountCents: 750000, ref: 'MOKOENA' }], clientCreatedAt: new Date().toISOString(), ...bell });
 check('the balance by EFT: recorded as awaiting the bank, the balance still owed', R.pay2.ok && R.pay2.awaitingCents === 750000 && R.pay2.order.awaitingCents === 750000 && R.pay2.order.balanceCents === 750000 && R.pay2.order.paidCents === 750000 && R.pay2.order.status === 'ready' && R.pay2.order.history.at(-1).status === 'awaiting' && R.pay2.order.history.at(-1).paymentId === eftId, R.pay2.error || R.pay2.order);
-check('the payment row is awaiting', (await getDoc('pos/retail/payments/' + eftId)).status === 'awaiting');
+check('the payment row is awaiting', ((await getDoc('pos/retail/payments/' + eftId)) || {}).status === 'awaiting');
 R.overpay = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: 'sp-' + Date.now().toString(36) + '-2b', tenders: [{ method: 'card', amountCents: 100, cardLast4: '4242', approvalCode: '1' }], clientCreatedAt: new Date().toISOString(), ...bell });
 check('nothing more can be taken while the EFT awaits (it would be double)', R.overpay.status === 400 && /awaiting the bank/.test(R.overpay.error), R.overpay);
 const saleId = 'sos-' + Date.now().toString(36);
@@ -151,12 +152,12 @@ R.foDone = await getDoc(FO(O.id)); check('the factory order notes the hand-over'
 
 // ---- cancellation: a manager; no fee before production, the deposit after
 R.open2 = await call('pos-special', openBody(sofa(), 1500000, [{ method: 'card', amountCents: 300000, cardLast4: '4242', approvalCode: '123456' }]));
-const O2 = R.open2.order; check('second order quoted', R.open2.ok && O2.docNo === 'BF-SO-000002' && O2.status === 'quoted', R.open2.error);
+const O2 = R.open2.order; check('second order: R 3 000 typed as the deposit, so deposit paid', R.open2.ok && O2.docNo === 'BF-SO-000002' && O2.status === 'depositPaid' && O2.depositCents === 300000, R.open2.error);
 R.cancelCas = await call('pos-special', { action: 'cancel', orderId: O2.id, kind: 'customer', refunds: [{ method: 'cash', amountCents: 300000 }], ...bell }); check('a cashier cannot cancel', R.cancelCas.status === 403 && /manager/.test(R.cancelCas.error), R.cancelCas);
 R.feeEarly = await call('pos-special', { action: 'cancel', orderId: O2.id, kind: 'customer', feeCents: 10000, refunds: [{ method: 'cash', amountCents: 290000 }], ...bell }, own.idToken); check('no fee before production starts', R.feeEarly.status === 400 && /before production/.test(R.feeEarly.error), R.feeEarly);
 const eft2 = 'sp-' + Date.now().toString(36) + '-o2';
 R.eft2 = await call('pos-special', { action: 'pay', orderId: O2.id, paymentId: eft2, tenders: [{ method: 'eft', amountCents: 450000, ref: 'MOK2' }], clientCreatedAt: new Date().toISOString(), ...bell });
-check('an EFT on the second order awaits the bank: still quoted', R.eft2.ok && R.eft2.order.status === 'quoted' && R.eft2.order.awaitingCents === 450000 && R.eft2.order.paidCents === 300000, R.eft2.error || R.eft2.order);
+check('an EFT on the second order awaits the bank', R.eft2.ok && R.eft2.order.status === 'depositPaid' && R.eft2.order.depositCents === 300000 && R.eft2.order.awaitingCents === 450000 && R.eft2.order.paidCents === 300000, R.eft2.error || R.eft2.order);
 R.cancel2 = await call('pos-special', { action: 'cancel', orderId: O2.id, kind: 'customer', reason: 'Changed mind', refunds: [{ method: 'cash', amountCents: 300000 }], ...bell }, own.idToken);
 check('cancelled before production: everything back', R.cancel2.ok && R.cancel2.order.status === 'cancelled' && R.cancel2.order.feeCents === 0 && R.cancel2.order.refundedCents === 300000, R.cancel2.error || R.cancel2.order);
 check('the awaiting EFT is closed as not received with the order, never refunded', R.cancel2.order.awaitingCents === 0 && R.cancel2.order.history.find(h => h.paymentId === eft2).status === 'void' && (await getDoc('pos/retail/payments/' + eft2)).status === 'void', R.cancel2.order.history);

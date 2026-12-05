@@ -190,10 +190,10 @@ export function pickerHtml(id, list, chosen, typed, metres) {
 export function wirePicker(root, id, list, onPick) {
   const box = root.querySelector('#' + id); if (!box) return;
   const q = box.querySelector('.fb-pick-q'), ul = box.querySelector('.fb-pick-list'), note = box.querySelector('.fb-pick-note');
-  const metres = Number(box.dataset.metres) || 0;
   const live = list.filter(f => !f.archived);
   const say = () => {
-    const f = list.find(x => x.id === box.dataset.fabric);
+    const f = list.find(x => x.id === box.dataset.fabric), metres = Number(box.dataset.metres) || 0;   // the metres can change with the size
+    const lab = box.querySelector(':scope > span'); if (lab) lab.textContent = 'Fabric' + (metres ? ' (' + metres + ' m)' : '');
     note.innerHTML = f ? (metres ? `${esc(metres)} m × ${esc(money(f.priceCents))} = <strong>${esc(money(Math.round(metres * f.priceCents)))}</strong> added to the price` : `<span class="warn">This item has no fabric metres (Products → Edit → Fabric needed): the fabric adds nothing to the price.</span>`)
       : q.value.trim() ? 'Not from the catalogue: nothing is added to the price.' : '';
   };
@@ -202,7 +202,7 @@ export function wirePicker(root, id, list, onPick) {
     ul.innerHTML = hits.map(f => `<button type="button" class="fb-pick-row" data-id="${esc(f.id)}"><strong>${esc(f.design)}</strong> <span class="muted">${esc(f.collection && low(f.collection) !== low(f.design) ? f.collection + ' · ' : '')}${esc(f.supplier || '')}</span><span>${esc(money(f.priceCents))}/m</span></button>`).join('') || '<div class="muted" style="padding:.4rem">No catalogue fabric matches: what you type is kept as the customer’s own.</div>';
     ul.hidden = false;
   };
-  q.addEventListener('focus', show);
+  q.addEventListener('focus', show); q.addEventListener('fb-metres', say);
   q.addEventListener('input', () => { box.dataset.fabric = ''; show(); say(); onPick && onPick(null); });
   ul.addEventListener('mousedown', (e) => e.preventDefault());
   ul.addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; const f = list.find(x => x.id === b.dataset.id); box.dataset.fabric = f.id; q.value = fabricLabel(f); ul.hidden = true; say(); onPick && onPick(f); });

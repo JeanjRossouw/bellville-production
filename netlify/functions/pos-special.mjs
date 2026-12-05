@@ -66,6 +66,9 @@ const payRows = (ctx, so, pays, instalment, ids, stamp, now) => pays.map((p, i) 
 const histRows = (ctx, pays, ids, n, now) => pays.map((p, i) => ({ n, at: now, amountCents: p.amountCents, methods: [p.method], ref: p.ref || '', storeId: ctx.storeId, byName: ctx.user.name, status: p.status === 'awaiting' ? 'awaiting' : 'paid', paymentId: ids[i] }));
 const OWED = (so) => `${money(so.balanceCents)} is still owed on ${so.docNo}` + ((so.awaitingCents || 0) ? ` (${money(so.awaitingCents)} by EFT or QR is awaiting the bank: a manager confirms it first)` : '');
 const auditRow = (ctx, action, so, details, approvers, stamp, now) => ({ create: true, coll: 'auditLog', id: randomId('au_'), data: { action, docType: 'specialOrder', docId: so.id, docNo: so.docNo, actorUid: ctx.user.id, actorName: ctx.user.name, overrideUid: [...approvers.keys()][0] || '', overrideName: [...approvers.values()][0] || '', details, ...stamp, serverReceivedAt: now } });
+// the deposit on an order: up to its minimum where it has one (older orders); else what the shop took first (the
+// amount typed when the order was opened, or its first payment): that is what stays if it is cancelled in production
+const depositOf = (cur, paid) => cur.minDepositCents > 0 ? Math.min(paid, cur.minDepositCents) : cur.depositCents > 0 ? Math.min(cur.depositCents, paid) : paid;
 const hist = (so, status, by, source, note, now) => [...(so.statusHistory || []), { status, at: now, byName: by, source, note: note || '' }].slice(-50);
 
 // the tax invoice for a sales order: a sale paid by the order (its payments came in before), written once;
@@ -123,7 +126,7 @@ async function bankPayment(event, b, confirm) {
     const mark = confirm ? { status: 'paid', confirmedAt: now, confirmedBy: a.name, bankRef } : { status: 'void', voidedAt: now, voidedBy: a.name, voidReason: reason };
     const history = (cur.history || []).map(h => h.paymentId === pay.id ? { ...h, ...mark } : h);
     const patch = confirm
-      ? { paidCents: cur.paidCents + p.amountCents, balanceCents: cur.balanceCents - p.amountCents, awaitingCents: awaiting, lastPaidAt: now, depositCents: Math.min(cur.paidCents + p.amountCents, cur.minDepositCents), updatedAt: now, history }
+      ? { paidCents: cur.paidCents + p.amountCents, balanceCents: cur.balanceCents - p.amountCents, awaitingCents: awaiting, lastPaidAt: now, depositCents: depositOf(cur, cur.paidCents + p.amountCents), updatedAt: now, history }
       : { awaitingCents: awaiting, updatedAt: now, history };
     if (confirm && cur.status === 'quoted' && patch.paidCents >= cur.minDepositCents) { patch.status = 'depositPaid'; patch.statusHistory = hist(cur, 'depositPaid', a.name, 'till', 'bank payment confirmed', now); patch.updateDue = true; }
     const writes = [{ update: true, coll: 'specialOrders', id: so.id, data: patch },
@@ -153,7 +156,6 @@ export const actions = {
     const dep = Array.isArray(b.deposit) && b.deposit.length ? moneyNow(ctx, b.deposit, prep.total, customer) : null;
     const sg = b.signoff || {};
     const signedBy = clean(sg.signedBy, 120);
-    if (!sg.accepted || !signedBy) throw new Reject(400, 'The customer must check the specification and sign it off.');
     const signature = String(sg.signature || '').slice(0, 200000);
     if (signature && !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(signature)) throw new Reject(400, 'The signature is not a PNG.');
     const expectedAt = /^\d{4}-\d{2}-\d{2}$/.test(b.expectedAt || '') ? b.expectedAt : new Date(Date.parse(nowIso()) + ss.leadDays * 86400000).toISOString().slice(0, 10);
@@ -170,7 +172,7 @@ export const actions = {
         customerId: customer.id, customerSnapshot: { name: customer.name, phone: customer.phone || '', email: customer.email || '', vatNo: customer.vatNo || '', address: customer.address || {} },
         lines: prep.lines, lineCount: prep.lines.length, subtotalCents: prep.gross, lineDiscountCents: prep.lineDisc, saleDiscountCents: prep.saleDisc, saleDiscountPct: Number(b.saleDiscountPct) || 0, saleDiscountReason: clean(b.saleDiscountReason, 120),
         totalCents: prep.total, vatCents: prep.vat, vatRateBp: prep.rateBp, vatRegistered: !!ctx.entity.vatRegistered,
-        minDepositPct: ss.minDepositPct, minDepositCents: minDeposit, leadDays: ss.leadDays, depositCents: Math.min(paid, minDeposit), paidCents: paid, balanceCents: prep.total - paid, awaitingCents: awaiting, paymentCount: dep ? 1 : 0, lastPaidAt: paid ? now : '',
+        minDepositPct: ss.minDepositPct, minDepositCents: minDeposit, leadDays: ss.leadDays, depositCents: minDeposit > 0 ? Math.min(paid, minDeposit) : paid, paidCents: paid, balanceCents: prep.total - paid, awaitingCents: awaiting, paymentCount: dep ? 1 : 0, lastPaidAt: paid ? now : '',
         history: dep ? histRows(ctx, dep.pays, depIds, 0, now) : [],
         status, statusHistory: [{ status: 'quoted', at: now, byName: ctx.user.name, source: 'till', note: '' }, ...(status === 'depositPaid' ? [{ status: 'depositPaid', at: now, byName: ctx.user.name, source: 'till', note: '' }] : [])],
         updateDue: status === 'depositPaid', updates: [], factoryRef: clean(b.factoryRef, 60), expectedAt, openedAt: prep.when,
@@ -178,7 +180,7 @@ export const actions = {
         cashierUid: ctx.user.id, cashierName: ctx.user.name, approvers: [...prep.approvers].map(([uid, name]) => ({ uid, name })), note: clean(b.note, 300),
         ...stamp, serverReceivedAt: now, updatedAt: now
       };
-      so.signoff = { text: signoffText(ctx.entity, so), acceptedAt: now, signedBy, signature, cashierUid: ctx.user.id, cashierName: ctx.user.name };
+      so.signoff = { text: signoffText(ctx.entity, so, ss.terms), acceptedAt: now, signedBy, signature, cashierUid: ctx.user.id, cashierName: ctx.user.name };
       const { id: _id, ...data } = so;
       const writes = [num.write, { create: true, coll: 'specialOrders', id, data }];
       if (dep) { writes.push(...payRows(ctx, so, dep.pays, 0, depIds, stamp, now)); if (dep.creditUsed) writes.push({ update: true, coll: 'customers', id: customer.id, data: { storeCreditCents: (customer.storeCreditCents || 0) - dep.creditUsed, updatedAt: now } }); }
@@ -335,7 +337,7 @@ export const actions = {
       const n = cur.paymentCount || 0;
       const ids = payIds(t.pays, payId);
       const paid = cur.paidCents + t.confirmed;
-      const patch = { paidCents: paid, balanceCents: cur.balanceCents - t.confirmed, awaitingCents: (cur.awaitingCents || 0) + t.awaiting, paymentCount: n + 1, lastPaidAt: t.confirmed ? now : cur.lastPaidAt || '', updatedAt: now, depositCents: Math.min(paid, cur.minDepositCents), history: [...(cur.history || []), ...histRows(ctx, t.pays, ids, n, now)].slice(-100) };
+      const patch = { paidCents: paid, balanceCents: cur.balanceCents - t.confirmed, awaitingCents: (cur.awaitingCents || 0) + t.awaiting, paymentCount: n + 1, lastPaidAt: t.confirmed ? now : cur.lastPaidAt || '', updatedAt: now, depositCents: depositOf(cur, paid), history: [...(cur.history || []), ...histRows(ctx, t.pays, ids, n, now)].slice(-100) };
       // the deposit reached: the order can go to the factory when someone sends it
       if (cur.status === 'quoted' && t.confirmed && paid >= cur.minDepositCents) { patch.status = 'depositPaid'; patch.statusHistory = hist(cur, 'depositPaid', ctx.user.name, 'till', '', now); patch.updateDue = true; }
       const writes = [{ update: true, coll: 'specialOrders', id: so.id, data: patch }];
