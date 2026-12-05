@@ -58,20 +58,20 @@ const sig = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 const photo = sig;
 const spec = { size: '2.4 m', fabric: 'Linen look', colour: 'Charcoal', legs: 'Oak, tapered', notes: 'Firm seat', photo };
 const sofa = (sp = spec) => [{ productId: 'p_sofa', variantId: '', qty: 1, unitPriceCents: 1500000, discountCents: 0, spec: sp }];
-const openBody = (lines, total, deposit, o = {}) => ({ action: 'open', orderId: 'so-' + Date.now().toString(36) + '-' + (++n), clientCreatedAt: new Date().toISOString(), customerId: 'c1', lines, saleDiscountCents: 0, totals: { totalCents: total, vatCents: vatIn(total, 1500) }, deposit, signoff: { accepted: true, signedBy: 'T Mokoena', signature: sig }, ...bell, ...o });
+const openBody = (lines, total, deposit, o = {}) => ({ action: 'open', orderId: 'so-' + Date.now().toString(36) + '-' + (++n), clientCreatedAt: new Date().toISOString(), customerId: 'c1', lines, saleDiscountCents: 0, totals: { totalCents: total, vatCents: vatIn(total, 1500) }, deposit, ...bell, ...o });
 
 // ---- opening: refusals
 R.noCust = await call('pos-special', openBody(sofa(), 1500000, [], { customerId: '' })); check('no customer: refused', R.noCust.status === 400 && /customer/.test(R.noCust.error), R.noCust);
-R.stock = await call('pos-special', openBody([...sofa(), { productId: 'p_cushion', variantId: '', qty: 1, unitPriceCents: 19900, discountCents: 0 }], 1519900, [], { signoff: { accepted: false, signedBy: 'x' } })); check('a stock item may go on a sales order (order-stock-api.test.mjs): it is the missing sign-off that stops this one', R.stock.status === 400 && /sign/.test(R.stock.error) && !/made-to-order/.test(R.stock.error), R.stock);
-R.unsigned = await call('pos-special', openBody(sofa(), 1500000, [], { signoff: { accepted: false, signedBy: 'x' } })); check('unsigned spec: refused', R.unsigned.status === 400 && /sign/.test(R.unsigned.error), R.unsigned);
+// no sign-off and no minimum deposit: every order below opens without a signature (the client signs the shop's own form)
+
 R.bigPhoto = await call('pos-special', openBody(sofa({ ...spec, photo: 'data:image/jpeg;base64,' + 'A'.repeat(400000) }), 1500000, [])); check('a photo over 300 KB is refused', R.bigPhoto.status === 400 && /300 KB/.test(R.bigPhoto.error), R.bigPhoto);
 
 // ---- quoted with a small deposit; the deposit reached later; it goes to the factory only when a supervisor sends it
 R.open = await call('pos-special', openBody(sofa(), 1500000, [{ method: 'card', amountCents: 300000, cardLast4: '4242', approvalCode: '123456' }]));
 const O = R.open.order || {};
-check('opened as BF-SO-000001, quoted (deposit under 50%)', R.open.ok && O.docNo === 'BF-SO-000001' && O.status === 'quoted' && O.minDepositCents === 750000 && O.paidCents === 300000 && O.balanceCents === 1200000 && O.depositCents === 300000, R.open.error || [O.docNo, O.status, O.minDepositCents]);
+check('opened as BF-SO-000001 with R 3 000 paid: no minimum deposit, so it is deposit paid', R.open.ok && O.docNo === 'BF-SO-000001' && O.status === 'depositPaid' && O.minDepositCents === 0 && O.paidCents === 300000 && O.balanceCents === 1200000, R.open.error || [O.docNo, O.status, O.minDepositCents]);
 check('the spec kept, model from the product, photo kept', O.lines[0].spec.model === 'Custom Sofa' && O.lines[0].spec.fabric === 'Linen look' && O.lines[0].spec.photo === photo, O.lines[0].spec);
-check('the sign-off reads the spec back with the no-change-of-mind clause', /Fabric Linen look, Colour Charcoal, Legs Oak, tapered/.test(O.signoff.text) && /no change of mind once production has started/.test(O.signoff.text) && /section 20\(2\)\(b\)/.test(O.signoff.text) && /Deposit R 7,500\.00 \(50%\)/.test(O.signoff.text) && O.signoff.signedBy === 'T Mokoena', O.signoff && O.signoff.text);
+check('the order keeps the production wording, nothing signed', O.signoff.text === 'Production takes 4 to 6 weeks.' && !O.signoff.signedBy && !O.signoff.signature, O.signoff);
 check('expected 21 days out', O.expectedAt === new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10), O.expectedAt);
 let pays = await listColl('payments'); check('the deposit is a payment row', pays.some(p => p.docType === 'specialOrder' && p.docNo === 'BF-SO-000001' && p.instalment === 0 && p.amountCents === 300000), pays);
 check('nothing at the factory while quoted', (await listAt('companies/CPTEST/orders')).length === 0 && !O.factory);
@@ -122,7 +122,7 @@ check('an EFT needs its reference', R.eftNoRef.status === 400 && /reference/.tes
 const eftId = 'sp-' + Date.now().toString(36) + '-2';
 R.pay2 = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: eftId, tenders: [{ method: 'eft', amountCents: 750000, ref: 'MOKOENA' }], clientCreatedAt: new Date().toISOString(), ...bell });
 check('the balance by EFT: recorded as awaiting the bank, the balance still owed', R.pay2.ok && R.pay2.awaitingCents === 750000 && R.pay2.order.awaitingCents === 750000 && R.pay2.order.balanceCents === 750000 && R.pay2.order.paidCents === 750000 && R.pay2.order.status === 'ready' && R.pay2.order.history.at(-1).status === 'awaiting' && R.pay2.order.history.at(-1).paymentId === eftId, R.pay2.error || R.pay2.order);
-check('the payment row is awaiting', (await getDoc('pos/retail/payments/' + eftId)).status === 'awaiting');
+check('the payment row is awaiting', ((await getDoc('pos/retail/payments/' + eftId)) || {}).status === 'awaiting');
 R.overpay = await call('pos-special', { action: 'pay', orderId: O.id, paymentId: 'sp-' + Date.now().toString(36) + '-2b', tenders: [{ method: 'card', amountCents: 100, cardLast4: '4242', approvalCode: '1' }], clientCreatedAt: new Date().toISOString(), ...bell });
 check('nothing more can be taken while the EFT awaits (it would be double)', R.overpay.status === 400 && /awaiting the bank/.test(R.overpay.error), R.overpay);
 const saleId = 'sos-' + Date.now().toString(36);
