@@ -190,6 +190,19 @@ R.afterArchive = await p.locator('.pr-tbl tbody tr').count(); check('archived pr
 await p.check('#pr-archived'); await p.waitForTimeout(300); check('…and show when asked', (await p.locator('.pr-tbl tbody tr').count()) === 2);
 check('archive audited', (await listColl('auditLog')).some(a => a.action === 'product.archive'));
 
+// ---- Set VAT on many at once: every RC product shown made zero-rated, then Standard again
+await p.evaluate(() => document.querySelector('#nav [data-view=products]').click()); await p.waitForTimeout(500);
+await p.selectOption('#pr-entity', 'RC'); await p.waitForTimeout(500);
+const rcBefore = (await listColl('products')).filter(x => x.entityId === 'RC' && !x.archived);
+await p.click('[data-act=pr-vat]'); await p.waitForSelector('#modal #bv-vat');
+R.vatModal = (await p.locator('#modal .modal-card').innerText()).replace(/\s+/g, ' ');
+check('Set VAT says how many products it covers and what they are now', /Set the VAT class/i.test(R.vatModal) && /standard/.test(R.vatModal) && /Documents already written do not change/.test(R.vatModal), R.vatModal.slice(0, 400));
+await p.selectOption('#bv-vat', 'zero'); await p.click('#modal-ok'); await p.waitForTimeout(1500);
+let rcNow = (await listColl('products')).filter(x => x.entityId === 'RC' && !x.archived);
+check('every RC product shown is zero-rated; BF products are untouched', rcBefore.length > 0 && rcNow.every(x => x.vatClass === 'zero') && (await listColl('products')).filter(x => x.entityId === 'BF').every(x => (x.vatClass || 'standard') !== 'zero'), rcNow.map(x => x.vatClass));
+await p.click('[data-act=pr-vat]'); await p.waitForSelector('#modal #bv-vat'); await p.selectOption('#bv-vat', 'standard'); await p.click('#modal-ok'); await p.waitForTimeout(1500);
+rcNow = (await listColl('products')).filter(x => x.entityId === 'RC' && !x.archived);
+check('…and Standard again in one go', rcNow.every(x => x.vatClass === 'standard'), rcNow.map(x => x.vatClass));
 console.log(JSON.stringify({ ...R, fails, errs }, null, 1));
 await b.close();
 if (server) server.kill();
