@@ -168,7 +168,7 @@ export function sellHtml() {
         <button data-act="sl-custom">${icon('plus')}Custom item</button>
         <button data-act="sl-delivery" title="A delivery fee, with the address, on this sale or sales order">${icon('pin')}Delivery</button>
         <button data-act="sl-layby"${c.lines.length && ctx.onLayby ? '' : ' disabled'} title="Put this sale on lay-by">${icon('box')}Lay-by</button>
-        <button data-act="sl-special"${c.lines.some(l => l.type === 'mto' || l.type === 'stock') && ctx.onSpecial ? '' : ' disabled'} title="A sales order: the items ordered for this client, a deposit now and the rest before delivery. No stock is taken; it can be sent to the factory.">${icon('truck')}Sales order</button>
+        <button data-act="sl-special"${c.lines.some(l => l.type !== 'voucher' && l.type !== 'bundle') && ctx.onSpecial ? '' : ' disabled'} title="A sales order: the items ordered for this client, a deposit now and the rest before delivery. No stock is taken; it can be sent to the factory.">${icon('truck')}Sales order</button>
         <button data-act="sl-quote"${c.lines.length && ctx.onQuote ? '' : ' disabled'} title="A numbered quotation of this sale, valid for some days, to print or send">${icon('file')}Quote</button>
       </div>
     </div></div>
