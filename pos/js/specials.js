@@ -229,7 +229,7 @@ export function openNew(cart, t, onDone) {
   // a stock item on a sales order is ordered for this client (made, or brought in): it carries a specification like a
   // made-to-order one, and no stock is taken for it
   const made = (l) => l.type === 'mto' || l.type === 'stock';
-  if (!cart.lines.some(made)) return toast('Nothing here can be ordered: add an item first.', 'warn');
+  if (!cart.lines.length) return toast('Nothing here can be ordered: add an item first.', 'warn');
   const ss = specialSettings(dd.settings);
   const methods = payMethods(dd, cart.customer.storeCreditCents > 0 ? ['storeCredit'] : []);
   const minDep = pctOf(t.totalCents, ss.minDepositPct);
