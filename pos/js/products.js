@@ -12,6 +12,7 @@ import { esc, toast, field, row, val, openModal, empty, money, openPrint } from 
 import { marginPct, rateOn, rateFor, centsOf, randsOf } from './money.js';
 import { parseCsv, sepOf, toCsv, csvObjects, download } from './csv.js';
 import { barcodeSvg, encodable, nextShopCode } from './barcode.js';
+import { sizesTableHtml, readSizes } from './framesizes.js';
 
 export const TYPES = [
   { key: 'stock', label: 'Stock item' }, { key: 'nonstock', label: 'Non-stock (service, fee)' },
@@ -60,7 +61,7 @@ export function productsHtml(d) {
   return `<div class="page-head"><h1>Products</h1>
       <div class="btn-row" style="margin:0">
         ${mine.length > 1 ? `<select id="pr-entity" class="in-sm">${mine.map(e => `<option value="${esc(e.id)}"${e.id === eid ? ' selected' : ''}>${esc(e.tradingName || e.legalName)}</option>`).join('')}</select>` : ''}
-        ${edits ? `<label class="btn ghost" title="Shopify's product CSV">Import CSV<input type="file" id="pr-file" accept=".csv,text/csv" hidden></label><button class="btn ghost" data-act="pr-export">Export CSV</button><button class="btn ghost" data-act="pr-costs" title="Costs, and prices if you want, from a spreadsheet">Import costs &amp; prices</button><button class="btn ghost" data-act="pr-reorder" title="The reorder level on every stock item at once">Set reorder level</button><button class="btn ghost" data-act="pr-supplier" title="The supplier on the ticked products, or on all those shown">Set supplier</button><button class="btn ghost" data-act="pr-vat" title="The VAT class on the ticked products, or on all those shown">Set VAT</button><button class="btn ghost" data-act="pr-archive" title="Archive the ticked products, or all those shown (or bring archived ones back)">Archive</button>` : ''}
+        ${edits ? `<label class="btn ghost" title="Shopify's product CSV">Import CSV<input type="file" id="pr-file" accept=".csv,text/csv" hidden></label><button class="btn ghost" data-act="pr-export">Export CSV</button><button class="btn ghost" data-act="pr-costs" title="Costs, and prices if you want, from a spreadsheet">Import costs &amp; prices</button><button class="btn ghost" data-act="pr-sizes" title="Headboards and other designs sold by size: the frame price and fabric metres of each size, for the ticked products or those shown">Sizes &amp; frame prices</button><button class="btn ghost" data-act="pr-reorder" title="The reorder level on every stock item at once">Set reorder level</button><button class="btn ghost" data-act="pr-supplier" title="The supplier on the ticked products, or on all those shown">Set supplier</button><button class="btn ghost" data-act="pr-vat" title="The VAT class on the ticked products, or on all those shown">Set VAT</button><button class="btn ghost" data-act="pr-archive" title="Archive the ticked products, or all those shown (or bring archived ones back)">Archive</button>` : ''}
         <button class="btn ghost" data-act="pr-labels" title="Barcode labels for the ticked products">Labels</button>
         ${edits ? '<button class="btn primary" data-act="pr-new">＋ New product</button>' : ''}
       </div></div>
@@ -111,7 +112,8 @@ export function openProductForm(d, productId, entityId, o = {}) {
     <div class="fld-row">${field('VAT class', 'pf-vat', { type: 'select', value: x.vatClass || 'standard', options: VAT_CLASSES.map(v => ({ value: v.key, label: v.label })) })}<div class="fld"><span>Stock and the till</span><label class="chk"><input type="checkbox" id="pf-track"${x.trackStock !== false ? ' checked' : ''}> Track stock on hand</label><label class="chk"><input type="checkbox" id="pf-fav"${x.favourite ? ' checked' : ''}> Show on the till’s favourites</label></div></div>
     <div class="grid three">${field('Cost (R, excl. VAT)', 'pf-cost', { value: randsOf(x.costCents), inputmode: 'decimal' })}${field('Selling price (R, incl. VAT)', 'pf-price', { value: randsOf(x.priceCents), inputmode: 'decimal' })}<div class="fld"><span>Margin</span><div class="pf-margin" id="pf-margin">–</div></div></div>
     <div id="pf-fabric"${x.type === 'mto' || x.type === 'stock' ? '' : ' hidden'}>${row(field('Fabric needed (metres): the till adds metres × the chosen fabric’s price per metre', 'pf-fabricm', { value: x.fabricMetres == null ? '' : x.fabricMetres, inputmode: 'decimal', placeholder: 'e.g. 11.5 for a 3-seater' }),
-      field('Frame price (R, incl. VAT): the couch without fabric, offered on the till with a fabric of choice', 'pf-frame', { value: x.framePriceCents > 0 ? randsOf(x.framePriceCents) : '', inputmode: 'decimal', placeholder: 'blank = no frame option' }))}</div>
+      field('Frame price (R, incl. VAT): the couch without fabric, offered on the till with a fabric of choice', 'pf-frame', { value: x.framePriceCents > 0 ? randsOf(x.framePriceCents) : '', inputmode: 'decimal', placeholder: 'blank = no frame option' }))}
+      <details class="fld fs-box"${(x.frameSizes || []).length ? ' open' : ''}><summary>Sold by size (headboards): a frame price and the fabric metres for each size. The till offers these sizes, then the fabric.</summary>${sizesTableHtml(x)}</details></div>
     ${field('Supplier', 'pf-supplier', { type: 'select', value: x.supplierId || '', options: [{ value: '', label: 'None' }, ...supsOf(d, eid).map(sp => ({ value: sp.id, label: sp.name }))] })}
     ${row(field('Reorder when stock falls to', 'pf-reorder', { value: x.reorderLevel == null ? '' : x.reorderLevel, type: 'number', min: 0 }), field('Reorder quantity', 'pf-reorderqty', { value: x.reorderQty == null ? '' : x.reorderQty, type: 'number', min: 0 }))}
     ${field('Pictures (web addresses, one per line)', 'pf-images', { type: 'textarea', value: (x.images || []).join('\n'), rows: 2 })}
@@ -204,7 +206,8 @@ async function saveProduct(w, d, p, existing, onSaved) {
     storePrices: Object.fromEntries([...w.querySelectorAll('[data-sp]')].filter(i => i.value.trim() !== '').map(i => [i.dataset.sp, centsOf(i.value)])),
     options: readOptions(w), bundle: [], archived: p ? !!w.querySelector('#pf-archived').checked : false,
     fabricMetres: ['mto', 'stock'].includes(val(w, 'pf-type')) ? metresOf(val(w, 'pf-fabricm')) : null,
-    framePriceCents: ['mto', 'stock'].includes(val(w, 'pf-type')) && val(w, 'pf-frame') ? centsOf(val(w, 'pf-frame')) || null : null
+    framePriceCents: ['mto', 'stock'].includes(val(w, 'pf-type')) && val(w, 'pf-frame') ? centsOf(val(w, 'pf-frame')) || null : null,
+    frameSizes: ['mto', 'stock'].includes(val(w, 'pf-type')) ? readSizes(w) : []
   };
   data.hasVariants = data.options.length > 0;
   if (data.type === 'bundle') data.bundle = [...w.querySelectorAll('.bundle-row')].map(r => { const [productId, variantId] = r.querySelector('[data-bp]').value.split(':'); return { productId, variantId: variantId || '', qty: Math.max(1, Math.round(Number(r.querySelector('[data-bq]').value) || 1)) }; }).filter(b => b.productId);
@@ -468,7 +471,7 @@ export function setReorderAll(d, entityId) {
 }
 
 // the products a bulk change applies to: the ticked ones, or (none ticked) all those the filters show
-function bulkItems(d, entityId, ticked) {
+export function bulkItems(d, entityId, ticked) {
   const f = d.prFilter, q = String(f.q || '').toLowerCase().trim();
   const shown = d.products.filter(p => p.entityId === entityId && (f.archived ? true : !p.archived) && (!f.category || p.category === f.category) && (!f.brand || p.brand === f.brand) && (!f.type || p.type === f.type)
     && (!f.supplier || (f.supplier === NO_SUP ? !p.supplierId : p.supplierId === f.supplier))

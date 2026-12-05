@@ -19,11 +19,21 @@ export const SALES_NEXT = { open: ['inProduction', 'ready', 'cancelled'], inProd
 // never under the lowest price per metre (incl. VAT)
 export const FABRIC_MARKUP = 80, FABRIC_MIN_CENTS = 25000;
 export const fabricLabel = (f) => (f.design || '') + (f.collection && String(f.collection).toLowerCase() !== String(f.design || '').toLowerCase() ? ' (' + f.collection + ')' : '') + (f.supplier ? ' · ' + f.supplier : '');
-export const fabricMetresOf = (p, v) => { const m = Number(v && v.fabricMetres != null && v.fabricMetres !== '' ? v.fabricMetres : p && p.fabricMetres); return Number.isFinite(m) && m > 0 ? m : 0; };
-// a couch's frame price (the variant's, else the product's): it without fabric, for a fabric of the customer's choice
-export const framePriceOf = (p, v) => { const c = Number(v && v.framePriceCents != null && v.framePriceCents !== '' ? v.framePriceCents : p && p.framePriceCents); return Number.isFinite(c) && c > 0 ? Math.round(c) : 0; };
-// a product a fabric can be chosen for: made to order, or a stocked couch with a frame price or fabric metres
-export const upholsteredOf = (p, v) => !!p && (p.type === 'mto' || (p.type === 'stock' && (framePriceOf(p, v) > 0 || fabricMetresOf(p, v) > 0)));
+// sizes: a design sold by size (a headboard: Single … King), each size with its frame price and the metres of
+// fabric it takes, kept on the product as frameSizes [ { size, framePriceCents, fabricMetres } ]. The till offers
+// the sizes instead of the website's size-and-fabric options; the fabric is then chosen from the catalogue.
+export const FRAME_SIZES = ['Single', 'Three Quarter', 'Double', 'Queen', 'King'];
+const sizeKey = (s) => String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
+export const frameSizesOf = (p) => (p && Array.isArray(p.frameSizes) ? p.frameSizes : []).filter(z => z && sizeKey(z.size) && Number(z.framePriceCents) > 0)
+  .map(z => ({ size: String(z.size).trim(), framePriceCents: Math.round(Number(z.framePriceCents)), fabricMetres: Number(z.fabricMetres) > 0 ? Number(z.fabricMetres) : 0 }));
+export const frameSizeOf = (p, size) => (size ? frameSizesOf(p).find(z => sizeKey(z.size) === sizeKey(size)) : null) || null;
+// the size a line was sold in: only a frame line without a variant can be one of the product's sizes
+export const lineSize = (p, v, spec) => (!v && spec && spec.frame && frameSizeOf(p, spec.size)) || null;
+export const fabricMetresOf = (p, v, size) => { const z = !v && frameSizeOf(p, size); if (z) return z.fabricMetres; const m = Number(v && v.fabricMetres != null && v.fabricMetres !== '' ? v.fabricMetres : p && p.fabricMetres); return Number.isFinite(m) && m > 0 ? m : 0; };
+// a couch's frame price (the size's, else the variant's, else the product's): it without fabric, for a fabric of the customer's choice
+export const framePriceOf = (p, v, size) => { const z = !v && frameSizeOf(p, size); if (z) return z.framePriceCents; const c = Number(v && v.framePriceCents != null && v.framePriceCents !== '' ? v.framePriceCents : p && p.framePriceCents); return Number.isFinite(c) && c > 0 ? Math.round(c) : 0; };
+// a product a fabric can be chosen for: made to order, or a stocked couch with a frame price or fabric metres, or one sold by size
+export const upholsteredOf = (p, v, size) => !!p && (p.type === 'mto' || (p.type === 'stock' && (framePriceOf(p, v, size) > 0 || fabricMetresOf(p, v, size) > 0)) || (!v && !!frameSizeOf(p, size)));
 export const fabricCentsFor = (metres, perMetreCents) => Math.round((Number(metres) || 0) * (Number(perMetreCents) || 0));
 export const fabricPriceCents = (costCents, markupPct, minCents = 0) => Math.max(Math.round(Number(minCents) || 0), Math.round((Number(costCents) || 0) * (100 + (Number(markupPct) || 0)) * 115 / 10000));
 export const CANCEL_KINDS = [['customer', 'The customer cancels'], ['store', 'We cannot make it'], ['other', 'Other']];

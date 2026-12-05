@@ -15,7 +15,8 @@ import { icon } from './icons.js';
 import { saveCustomer, saveAddress, consentFields, readConsent } from './customers.js';
 import { openPay } from './pay.js';
 import { pickerHtml, wirePicker, pickedFabric } from './fabrics.js';
-import { fabricMetresOf, fabricCentsFor, framePriceOf, upholsteredOf, fabricLabel } from './special-terms.js';
+import { fabricMetresOf, fabricCentsFor, framePriceOf, upholsteredOf, fabricLabel, frameSizesOf, frameSizeOf } from './special-terms.js';
+import { openSizes } from './framesizes.js';
 
 const ROLE_ORDER = ['cashier', 'supervisor', 'manager', 'owner'];
 let ctx = { repaint() {}, data: () => ({}) };     // set by app.js
@@ -82,7 +83,7 @@ export function addItem(p, v, qty = 1) {
   }
   const added = c.lines[c.lines.length - 1];
   // a couch without variants asks at once: as shown or the frame (with variants the picker offers the frame)
-  if (!have && !v && framePriceOf(p, v) > 0 && added && added.itemId === itemId) { persist(); ctx.repaint(); return lineFabric(c.lines.length - 1); }
+  if (!have && !v && !frameSizesOf(p).length && framePriceOf(p, v) > 0 && added && added.itemId === itemId) { persist(); ctx.repaint(); return lineFabric(c.lines.length - 1); }
   if (p.trackStock !== false && p.type === 'stock') {
     const onHand = stockOf(itemId), inCart = c.lines.filter(l => l.itemId === itemId).reduce((n, l) => n + l.qty, 0);
     if (inCart > onHand) toast(`Only ${onHand} on hand here: this sale takes stock to ${onHand - inCart}.`, 'warn');
@@ -243,28 +244,52 @@ export function onDocumentKey(e) {
   if (e.key === 'Enter') { if (buf.length >= 3 && (t.id !== 'sl-q')) { e.preventDefault(); onSearchEnter(buf); } buf = ''; return; }
   if (e.key.length === 1 && t.id !== 'sl-q') buf += e.key;
 }
-function pickProduct(id) {
+function pickProduct(id, website) {
   const p = items().find(x => x.id === id); if (!p) return;
-  const vs = variantsOf(p.id);
+  const vs = variantsOf(p.id), sizes = frameSizesOf(p);
+  // a design sold by size (a headboard): the sizes with their frame price and metres, then the fabric of choice
+  if (sizes.length && !website) {
+    const { wrap, close } = openModal(p.name, `<p class="muted">Choose the size, then the fabric: the frame + the metres it takes × the fabric’s price per metre.</p>
+      <div class="var-pick">${sizes.map((z, i) => `<button class="var-btn" data-size="${i}"><strong>${esc(z.size)}</strong><span>frame ${esc(money(z.framePriceCents))}${z.fabricMetres ? ' · ' + esc(z.fabricMetres) + ' m fabric' : ''}</span></button>`).join('')}</div>
+      <div class="card-actions" style="margin-top:.7rem">${vs.length ? `<button class="btn ghost sm" data-web="1">As on the website (${vs.length} option${vs.length === 1 ? '' : 's'})</button>` : `<button class="btn ghost sm" data-web="1">As shown · ${esc(money(priceOf(p, null)))}</button>`}${auth.atLeast('manager') ? '<button class="btn ghost sm" data-sizes="1">Change the sizes</button>' : ''}</div>`, { okLabel: 'Close', cancelLabel: '', onOk: () => true });
+    wrap.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-size]');
+      if (b) { close(true); return addFrame(p, null, sizes[Number(b.dataset.size)].size); }
+      if (e.target.closest('[data-web]')) { close(true); return vs.length ? pickProduct(p.id, true) : addPlain(p); }
+      if (e.target.closest('[data-sizes]')) { close(true); return openSizes(p, () => pickProduct(p.id)); }
+    });
+    return;
+  }
   if (!vs.length) return addItem(p, null);
   // a couch: as shown (a variant), or the frame in a fabric of the customer's choice
   const fv = couchLike(p) ? vs.find(v => framePriceOf(p, v) > 0) || null : null, frame = fv ? framePriceOf(p, fv) : 0;
   const { wrap, close } = openModal(p.name, `<div class="var-pick">${vs.map(v => `<button class="var-btn" data-v="${esc(v.id)}"><strong>${esc(v.name)}</strong><span>${esc(money(priceOf(p, v)))}${p.trackStock !== false && p.type === 'stock' ? ' · ' + stockOf(v.id) + ' in stock' : ''}</span></button>`).join('')}</div>
-    ${couchLike(p) ? `<div class="var-pick var-frame"><button class="var-btn" data-frame="1">${icon('fabric')}<strong>Frame + fabric of choice</strong><span>${frame > 0 ? 'frame ' + esc(money(frame)) + ' + the fabric · made to order' : auth.atLeast('manager') ? 'set the frame price first' : 'no frame price yet: ask a manager'}</span></button></div>` : ''}`, { okLabel: 'Close', cancelLabel: '', onOk: () => true });
+    ${couchLike(p) && !sizes.length ? `<div class="var-pick var-frame"><button class="var-btn" data-frame="1">${icon('fabric')}<strong>Frame + fabric of choice</strong><span>${frame > 0 ? 'frame ' + esc(money(frame)) + ' + the fabric · made to order' : auth.atLeast('manager') ? 'set the frame price first' : 'no frame price yet: ask a manager'}</span></button>
+      ${auth.atLeast('manager') ? `<button class="var-btn" data-sizes="1">${icon('fabric')}<strong>Sell it by size</strong><span>Single … King: a frame price and the metres of fabric for each</span></button>` : ''}</div>` : ''}`, { okLabel: 'Close', cancelLabel: '', onOk: () => true });
   wrap.addEventListener('click', (e) => {
+    if (e.target.closest('[data-sizes]')) { close(true); return openSizes(p, () => pickProduct(p.id)); }
     if (e.target.closest('[data-frame]')) { close(true); return frame > 0 ? addFrame(p, fv) : setFrame(p, () => pickProduct(p.id)); }
     const b = e.target.closest('[data-v]'); if (!b) return; close(true); addItem(p, vs.find(v => v.id === b.dataset.v));
   });
 }
+// a design with sizes and no variants, sold as shown: its own price, no fabric dialog
+function addPlain(p) {
+  const c = sale.cart;
+  c.lines.push({ lineId: newId('x'), productId: p.id, variantId: '', itemId: p.id, name: p.name, sku: p.sku || '', barcode: (p.barcodes || [])[0] || '', qty: 1, listPriceCents: priceOf(p, null), unitPriceCents: priceOf(p, null), priceOverride: null, discountCents: 0, discountPct: 0, discountReason: '', discountBy: null, note: '',
+    type: p.type, vatClass: p.vatClass || 'standard', trackStock: p.trackStock !== false && p.type === 'stock', costCents: p.costCents || 0 });
+  persist(); ctx.repaint();
+}
+// the size a cart line was sold in (a frame line of a design with sizes), else ''
+const sizeOfLine = (l, p, v) => { const z = !v && l && l.spec && l.spec.frame ? frameSizeOf(p, l.spec.size) : null; return z ? z.size : ''; };
 // couches, chairs, beds …: anything upholstered, or named like it (so a manager can give it a frame price from here)
 const UPHOLSTERED = /sofa|couch|corner|chair|ottoman|\bbed|headboard|chaise|modular|daybed|lounger|bench|pouf|recliner|sleeper/i;
-const couchLike = (p) => !!p && (upholsteredOf(p, null) || variantsOf(p.id).some(v => upholsteredOf(p, v)) || (['stock', 'mto'].includes(p.type) && UPHOLSTERED.test(p.name + ' ' + (p.category || ''))));
+const couchLike = (p) => !!p && (upholsteredOf(p, null) || frameSizesOf(p).length > 0 || variantsOf(p.id).some(v => upholsteredOf(p, v)) || (['stock', 'mto'].includes(p.type) && UPHOLSTERED.test(p.name + ' ' + (p.category || ''))));
 // the frame of a couch, then the fabric: its own line, made to order
-function addFrame(p, v) {
-  const c = sale.cart, itemId = v ? v.id : p.id;
-  c.lines.push({ lineId: newId('x'), productId: p.id, variantId: v ? v.id : '', itemId, name: p.name + ' · frame', sku: (v && v.sku) || p.sku || '', barcode: '', qty: 1,
-    listPriceCents: framePriceOf(p, v), unitPriceCents: framePriceOf(p, v), priceOverride: null, discountCents: 0, discountPct: 0, discountReason: '', discountBy: null, note: '',
-    type: 'mto', vatClass: p.vatClass || 'standard', trackStock: false, costCents: (v && v.costCents != null ? v.costCents : p.costCents) || 0, spec: { model: p.name, fabric: '', fabricId: '', frame: true } });
+function addFrame(p, v, size) {
+  const c = sale.cart, itemId = v ? v.id : p.id, z = !v && size ? frameSizeOf(p, size) : null, price = framePriceOf(p, v, z ? z.size : '');
+  c.lines.push({ lineId: newId('x'), productId: p.id, variantId: v ? v.id : '', itemId, name: p.name + (z ? ' · ' + z.size : ' · frame'), sku: (v && v.sku) || p.sku || '', barcode: '', qty: 1,
+    listPriceCents: price, unitPriceCents: price, priceOverride: null, discountCents: 0, discountPct: 0, discountReason: '', discountBy: null, note: '',
+    type: 'mto', vatClass: p.vatClass || 'standard', trackStock: false, costCents: (v && v.costCents != null ? v.costCents : p.costCents) || 0, spec: { model: p.name, ...(z ? { size: z.size } : {}), fabric: '', fabricId: '', frame: true } });
   persist(); ctx.repaint(); lineFabric(c.lines.length - 1, 'frame');
 }
 // a manager gives a couch its frame price (and the metres of fabric it takes) from the till: kept on the product
@@ -293,14 +318,14 @@ function lineNote(i) {
   if (l.type !== 'mto') return openModal('Note on ' + l.name, field('Note', 'ln-note', { value: l.note, placeholder: 'e.g. Grey fabric, deliver Friday' }), { okLabel: 'Save', onOk: (w) => { l.note = val(w, 'ln-note'); persist(); ctx.repaint(); return true; } });
   // made to order: the specification is kept on the sale's sales order, for when someone sends it to the factory
   const sp = l.spec || {};
-  const { p, v } = itemOfLine(l), metres = p ? fabricMetresOf(p, v) : 0, fabs = fabricList();
+  const { p, v } = itemOfLine(l), sized = sizeOfLine(l, p, v), metres = p ? fabricMetresOf(p, v, sized) : 0, fabs = fabricList();
   const m = openModal('Made to order: ' + l.name, `<p class="muted">Sold as a sales order: when the sale is written the factory gets this specification, and the customer on the sale is told when it is ready.</p>
     ${pickerHtml('ln-fab', fabs, sp.fabricId, sp.fabric, metres)}
-    <div class="grid two">${field('Model', 'ln-model', { value: sp.model || l.name })}${field('Size', 'ln-size', { value: sp.size || '', placeholder: 'e.g. 2.4 m' })}${field('Colour', 'ln-colour', { value: sp.colour || '', placeholder: 'e.g. Charcoal' })}${field('Legs', 'ln-legs', { value: sp.legs || '', placeholder: 'e.g. Oak, tapered' })}</div>
+    <div class="grid two">${field('Model', 'ln-model', { value: sp.model || l.name })}${sized ? field('Size', 'ln-size', { type: 'select', value: sized, options: frameSizesOf(p).map(z => ({ value: z.size, label: z.size + ' · frame ' + money(z.framePriceCents) + (z.fabricMetres ? ' · ' + z.fabricMetres + ' m' : '') })) }) : field('Size', 'ln-size', { value: sp.size || '', placeholder: 'e.g. 2.4 m' })}${field('Colour', 'ln-colour', { value: sp.colour || '', placeholder: 'e.g. Charcoal' })}${field('Legs', 'ln-legs', { value: sp.legs || '', placeholder: 'e.g. Oak, tapered' })}</div>
     ${field('Notes for the maker', 'ln-notes', { type: 'textarea', rows: 2, value: sp.notes || '' })}
     ${field('Note on the slip', 'ln-note', { value: l.note, placeholder: 'e.g. deliver Friday' })}`, { okLabel: 'Save', onOk: (w) => {
       const fab = pickedFabric(w, 'ln-fab');
-      if (l.quote && (fab.fabricId || '') !== ((l.spec && l.spec.fabricId) || '')) delete l.quote;   // another fabric: the quote's price no longer applies
+      if (l.quote && ((fab.fabricId || '') !== ((l.spec && l.spec.fabricId) || '') || (sized && val(w, 'ln-size') !== sized))) delete l.quote;   // another fabric or size: the quote's price no longer applies
       l.spec = { model: val(w, 'ln-model'), size: val(w, 'ln-size'), fabric: fab.fabric, fabricId: fab.fabricId, frame: !!(l.spec && l.spec.frame), colour: val(w, 'ln-colour'), legs: val(w, 'ln-legs'), notes: val(w, 'ln-notes') };
       l.note = val(w, 'ln-note'); priceWithFabric(l); persist(); ctx.repaint(); return true; } });
   wirePicker(m.wrap, 'ln-fab', fabs);
@@ -312,48 +337,53 @@ const itemOfLine = (l) => { const p = d().products.find(x => x.id === l.productI
 // (the server works it out the same way and refuses a sale that does not match)
 export function priceWithFabric(l) {
   const { p, v } = itemOfLine(l); if (!p) return;
-  const sp = l.spec || {}, chosen = upholsteredOf(p, v) && !!(sp.fabricId || sp.frame);
+  const sp = l.spec || {}, sz = sizeOfLine(l, p, v), chosen = upholsteredOf(p, v, sz) && !!(sp.fabricId || sp.frame);
   const f = chosen && sp.fabricId ? fabricList().find(x => x.id === sp.fabricId) : null;
-  const frame = chosen ? framePriceOf(p, v) : 0;
-  const base = frame > 0 ? frame : priceOf(p, v), add = f ? fabricCentsFor(fabricMetresOf(p, v), f.priceCents) : 0;
+  const frame = chosen ? framePriceOf(p, v, sz) : 0;
+  const base = frame > 0 ? frame : priceOf(p, v), add = f ? fabricCentsFor(fabricMetresOf(p, v, sz), f.priceCents) : 0;
   l.fabricCents = add;
   // a stocked couch made in a chosen fabric is made for the customer: no stock taken (the server does the same)
   const made = p.type === 'mto' || chosen;
-  l.name = p.name + (chosen && frame > 0 ? ' · frame' : v ? ' · ' + v.name : '');   // as the server names it
+  l.name = p.name + (chosen && frame > 0 ? (sz ? ' · ' + sz : ' · frame') : v ? ' · ' + v.name : '');   // as the server names it
   l.type = made ? 'mto' : p.type; l.trackStock = !made && p.trackStock !== false && p.type === 'stock';
   const list = base + add;
   if (!l.priceOverride) { l.listPriceCents = list; l.unitPriceCents = list; } else l.listPriceCents = list;
   if (l.discountPct) l.discountCents = pctOf(l.qty * l.unitPriceCents, l.discountPct);
 }
-const lineCanFabric = (l) => { const { p, v } = itemOfLine(l); return !l.custom && upholsteredOf(p, v); };
+const lineCanFabric = (l) => { const { p, v } = itemOfLine(l); return !l.custom && upholsteredOf(p, v, sizeOfLine(l, p, v)); };
 // the fabric of a couch: as shown (its price, from stock when it is stocked), or the frame with a fabric of the
 // customer's choice: a catalogue fabric adds its metres × price per metre, the customer's own fabric adds nothing
 function lineFabric(i, preset) {
   const l = sale.cart.lines[i]; if (!l) return;
   const { p, v } = itemOfLine(l); if (!p) return;
-  const frame = framePriceOf(p, v), metres = fabricMetresOf(p, v), fabs = fabricList(), sp = l.spec || {};
-  const how0 = preset || sp.frame || (frame > 0 && sp.fabricId) ? 'frame' : sp.fabricId ? 'fabric' : 'shown';
+  const fabs = fabricList(), sp = l.spec || {}, sizes = frameSizesOf(p), sized = sizeOfLine(l, p, v);
+  // a line sold by size: the size can still be changed here, and it is always the frame + a fabric
+  const zOf = (w) => sized ? frameSizeOf(p, (w && (w.querySelector('#fb-size') || {}).value) || sized) : null;
+  const frameOf = (w) => { const z = zOf(w); return z ? z.framePriceCents : framePriceOf(p, v); }, metresOf = (w) => { const z = zOf(w); return z ? z.fabricMetres : fabricMetresOf(p, v); };
+  const frame = frameOf(null), metres = metresOf(null);
+  const how0 = sized || preset || sp.frame || (frame > 0 && sp.fabricId) ? 'frame' : sp.fabricId ? 'fabric' : 'shown';
   const m = openModal('Fabric: ' + l.name, `
-    ${frame > 0 ? `<div class="fb-how">
+    ${sized ? field('Size', 'fb-size', { type: 'select', value: sized, options: sizes.map(z => ({ value: z.size, label: z.size + ' · frame ' + money(z.framePriceCents) + (z.fabricMetres ? ' · ' + z.fabricMetres + ' m fabric' : '') })) }) : frame > 0 ? `<div class="fb-how">
       <label class="chk"><input type="radio" name="fb-how" value="shown"${how0 === 'shown' ? ' checked' : ''}> <span><strong>As shown</strong> · ${esc(money(priceOf(p, v)))}${p.type === 'stock' ? ' · from stock' : ''}</span></label>
       <label class="chk"><input type="radio" name="fb-how" value="frame"${how0 === 'frame' ? ' checked' : ''}> <span><strong>Frame</strong> · ${esc(money(frame))} + the fabric the customer chooses (made to order)</span></label></div>` : ''}
     <div id="fb-pickwrap">${pickerHtml('ln-fab2', fabs, sp.fabricId, sp.fabric, metres)}</div>
     <p class="muted">Search the catalogue, or type the customer’s own fabric (nothing is added for it).</p>
     <div class="fb-total">Price: <strong id="fb-total"></strong></div>`, { okLabel: 'Use this', onOk: (w) => {
-      const how = frame > 0 ? (w.querySelector('input[name=fb-how]:checked') || {}).value : 'fabric';
+      const how = sized ? 'frame' : frame > 0 ? (w.querySelector('input[name=fb-how]:checked') || {}).value : 'fabric';
       const fab = pickedFabric(w, 'ln-fab2');
-      const had = (l.spec && l.spec.fabricId) || '';
+      const had = (l.spec && l.spec.fabricId) || '', z = zOf(w);
       if (how === 'shown') { if (l.spec) { delete l.spec.fabricId; delete l.spec.frame; if (!fab.fabricId) l.spec.fabric = ''; } }
-      else l.spec = { ...(l.spec || {}), model: (l.spec && l.spec.model) || p.name, fabric: fab.fabric, fabricId: fab.fabricId, frame: how === 'frame' };
-      if (l.quote && ((l.spec && l.spec.fabricId) || '') !== had) delete l.quote;
+      else l.spec = { ...(l.spec || {}), model: (l.spec && l.spec.model) || p.name, ...(z ? { size: z.size } : {}), fabric: fab.fabric, fabricId: fab.fabricId, frame: how === 'frame' };
+      if (l.quote && (((l.spec && l.spec.fabricId) || '') !== had || (z && z.size !== sized))) delete l.quote;
       priceWithFabric(l); persist(); ctx.repaint(); return true; } });
   const w = m.wrap;
   const total = () => {
-    const how = frame > 0 ? (w.querySelector('input[name=fb-how]:checked') || {}).value : 'fabric';
+    const how = sized ? 'frame' : frame > 0 ? (w.querySelector('input[name=fb-how]:checked') || {}).value : 'fabric';
     w.querySelector('#fb-pickwrap').hidden = how === 'shown';
-    const f = fabs.find(x => x.id === (w.querySelector('#ln-fab2') || {}).dataset.fabric);
-    const cents = how === 'shown' ? priceOf(p, v) : (how === 'frame' ? frame : priceOf(p, v)) + (f ? fabricCentsFor(metres, f.priceCents) : 0);
-    w.querySelector('#fb-total').textContent = money(cents) + (f && how !== 'shown' ? ' (incl. ' + fabricLabel(f) + ')' : '');
+    const box = w.querySelector('#ln-fab2'), f = fabs.find(x => x.id === (box || {}).dataset.fabric), mt = metresOf(w);
+    if (box && sized && String(box.dataset.metres) !== String(mt)) { box.dataset.metres = mt; box.querySelector('.fb-pick-q').dispatchEvent(new Event('fb-metres')); }
+    const cents = how === 'shown' ? priceOf(p, v) : (how === 'frame' ? frameOf(w) : priceOf(p, v)) + (f ? fabricCentsFor(mt, f.priceCents) : 0);
+    w.querySelector('#fb-total').textContent = money(cents) + (f && how !== 'shown' ? ' (incl. ' + fabricLabel(f) + (mt ? ', ' + mt + ' m' : '') + ')' : '');
   };
   wirePicker(w, 'ln-fab2', fabs, total);
   w.addEventListener('change', total); total();
