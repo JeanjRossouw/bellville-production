@@ -60,7 +60,7 @@ export function productsHtml(d) {
   return `<div class="page-head"><h1>Products</h1>
       <div class="btn-row" style="margin:0">
         ${mine.length > 1 ? `<select id="pr-entity" class="in-sm">${mine.map(e => `<option value="${esc(e.id)}"${e.id === eid ? ' selected' : ''}>${esc(e.tradingName || e.legalName)}</option>`).join('')}</select>` : ''}
-        ${edits ? `<label class="btn ghost" title="Shopify's product CSV">Import CSV<input type="file" id="pr-file" accept=".csv,text/csv" hidden></label><button class="btn ghost" data-act="pr-export">Export CSV</button><button class="btn ghost" data-act="pr-costs" title="Costs, and prices if you want, from a spreadsheet">Import costs &amp; prices</button><button class="btn ghost" data-act="pr-reorder" title="The reorder level on every stock item at once">Set reorder level</button><button class="btn ghost" data-act="pr-supplier" title="The supplier on the ticked products, or on all those shown">Set supplier</button><button class="btn ghost" data-act="pr-archive" title="Archive the ticked products, or all those shown (or bring archived ones back)">Archive</button>` : ''}
+        ${edits ? `<label class="btn ghost" title="Shopify's product CSV">Import CSV<input type="file" id="pr-file" accept=".csv,text/csv" hidden></label><button class="btn ghost" data-act="pr-export">Export CSV</button><button class="btn ghost" data-act="pr-costs" title="Costs, and prices if you want, from a spreadsheet">Import costs &amp; prices</button><button class="btn ghost" data-act="pr-reorder" title="The reorder level on every stock item at once">Set reorder level</button><button class="btn ghost" data-act="pr-supplier" title="The supplier on the ticked products, or on all those shown">Set supplier</button><button class="btn ghost" data-act="pr-vat" title="The VAT class on the ticked products, or on all those shown">Set VAT</button><button class="btn ghost" data-act="pr-archive" title="Archive the ticked products, or all those shown (or bring archived ones back)">Archive</button>` : ''}
         <button class="btn ghost" data-act="pr-labels" title="Barcode labels for the ticked products">Labels</button>
         ${edits ? '<button class="btn primary" data-act="pr-new">＋ New product</button>' : ''}
       </div></div>
@@ -294,7 +294,7 @@ export function planImport(text, d, eid) {
     const images = uniq(g.rows.map(r => (r['Image Src'] || '').trim()));
     const tags = (first.Tags || '').split(',').map(s => s.trim().toLowerCase());
     const type = tags.includes('mto') ? 'mto' : tags.includes('nonstock') ? 'nonstock' : /^true$/i.test(first['Gift Card'] || '') ? 'voucher' : 'stock';
-    const vatClass = tags.includes('vat:zero') ? 'zero' : tags.includes('vat:exempt') ? 'exempt' : /^false$/i.test(first['Variant Taxable'] || 'TRUE') ? 'zero' : 'standard';
+    const vatClass = tags.includes('vat:zero') ? 'zero' : tags.includes('vat:exempt') ? 'exempt' : 'standard';   // "not taxable" on Shopify is not zero-rated here: only the tags say so
     const status = (first.Status || '').toLowerCase();
     const product = { name, description: stripHtml(first['Body (HTML)']), brand: (first.Vendor || '').trim(), category: (first.Type || first['Product Category'] || '').trim().split('>').pop().trim(),
       type, vatClass, trackStock: !!(first['Variant Inventory Tracker'] || '').trim(), images, archived: status === 'archived' || status === 'draft' || /^false$/i.test(first.Published || ''),
@@ -325,7 +325,7 @@ export function openImport(file, d, eid) {
       ${plan.skipped.filter(x => !x.kept).length ? `<p class="warn">${plan.skipped.filter(x => !x.kept).length} row${plan.skipped.filter(x => !x.kept).length === 1 ? '' : 's'} with no product name left out.</p>` : ''}
       ${plan.skipped.filter(x => x.kept).length ? `<p class="warn">${plan.skipped.filter(x => x.kept).length} name${plan.skipped.filter(x => x.kept).length === 1 ? '' : 's'} looked like a piece of a description and ${plan.skipped.filter(x => x.kept).length === 1 ? 'was' : 'were'} cleaned up: check ${esc(plan.skipped.filter(x => x.kept).map(x => x.why.replace(/^.*: /, '')).slice(0, 3).join(', '))}.</p>` : ''}
       ${plan.noPrice ? `<p class="warn">${plan.noPrice} product${plan.noPrice === 1 ? ' has' : 's have'} no price (R 0.00).</p>` : ''}
-      <p class="muted">Prices and costs come in as rands and are kept in cents. VAT class is Standard unless the row is marked not taxable or tagged vat:zero / vat:exempt. Stock counts are not read from the file: stock here is the sum of movements.</p>
+      <p class="muted">Prices and costs come in as rands and are kept in cents. VAT class is Standard unless the product is tagged vat:zero or vat:exempt. Stock counts are not read from the file: stock here is the sum of movements.</p>
       <div class="pk-list">${plan.slice(0, 40).map(x => `<div class="pk-row"><strong>${esc(x.product.name)}</strong><span>${x.existing ? 'update' : 'new'} · ${esc(money(x.product.priceCents))}${x.variants.length ? ' · ' + x.variants.length + ' variants' : ''}</span></div>`).join('')}${plan.length > 40 ? `<div class="pk-row muted">… and ${plan.length - 40} more</div>` : ''}</div>`, {
       okLabel: 'Bring them in', onOk: async () => { try { const n = await applyImport(plan, d, eid); toast(n + ' products brought in'); return true; } catch (e) { toast('Import stopped: ' + e.message, 'warn'); return false; } }
     });
@@ -498,6 +498,32 @@ export function setSupplierMany(d, entityId, ticked) {
         for (let i = 0; i < ops.length; i += 100) await batch(ops.slice(i, i + 100));
         await setOne('auditLog', newId('auditLog'), { action: 'product.supplierMany', docType: 'product', docId: '', docNo: '', actorUid: auth.session.uid, actorName: auth.session.user.name, overrideUid: '', overrideName: '', details: { supplierId: sid, items: todo.length }, ...auth.stamp(entityId, '') }).catch(() => {});
         toast(`Supplier ${name} set on ${todo.length} product${todo.length === 1 ? '' : 's'}`);
+        untick();
+        return true;
+      } catch (e) { toast(e.message, 'warn'); return false; }
+    } });
+}
+
+// the VAT class on many products at once: the ticked ones, or (none ticked) all those the filters show. For a company
+// whose products came in zero-rated and which is VAT registered: Standard on all of them puts VAT on its documents.
+export function setVatMany(d, entityId, ticked) {
+  const { items, what } = bulkItems(d, entityId, ticked);
+  if (!items.length) return toast('No products: tick some, or change the filters.', 'warn');
+  const count = (k) => items.filter(p => (p.vatClass || 'standard') === k).length;
+  const ent = (d.entities || []).find(e => e.id === entityId) || {};
+  openModal('Set the VAT class', `<p>${what}.</p>
+    <p class="muted">Now: ${VAT_CLASSES.map(v => count(v.key) + ' ' + v.label.toLowerCase()).join(' · ')}.</p>
+    ${field('VAT class', 'bv-vat', { type: 'select', value: 'standard', options: VAT_CLASSES.map(v => ({ value: v.key, label: v.label })) })}
+    <p class="muted">Standard: the company's VAT rate is shown on invoices and quotes (prices already include it, so they do not change). Zero-rated and Exempt: no VAT on that item. ${ent.vatRegistered ? '' : '<strong>This company is not marked VAT registered (Admin → Companies), so no VAT shows whatever is chosen here.</strong>'} Documents already written do not change.</p>`, {
+    okLabel: 'Set it', onOk: async (w) => {
+      const k = val(w, 'bv-vat');
+      const todo = items.filter(p => (p.vatClass || 'standard') !== k || !p.vatClass);
+      if (!todo.length) { toast('They are that already.'); return true; }
+      const ops = todo.map(p => prodUpdate(p, { vatClass: k }));
+      try {
+        for (let i = 0; i < ops.length; i += 100) await batch(ops.slice(i, i + 100));
+        await logChange(entityId, 'product.vatMany', '', { vatClass: k, items: todo.length });
+        toast(`VAT class ${(VAT_CLASSES.find(v => v.key === k) || {}).label} set on ${todo.length} product${todo.length === 1 ? '' : 's'}`);
         untick();
         return true;
       } catch (e) { toast(e.message, 'warn'); return false; }

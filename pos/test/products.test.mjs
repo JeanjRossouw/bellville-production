@@ -119,7 +119,7 @@ await p.waitForTimeout(800);
 prods = await listColl('products'); vars = await listColl('variants');
 const lgk = prods.find(x => x.name === 'Leopard Gecko Starter Kit'), hm = prods.find(x => x.name === 'Heat Mat 8W'), ch2 = prods.find(x => x.name === '3 Seater Chesterfield' && x.entityId === 'RC');
 check('gecko kit: RC, brand, category, description without tags, image, cents, two variants', lgk && lgk.entityId === 'RC' && lgk.brand === 'Exo Terra' && lgk.category === 'Reptile kits' && lgk.description === 'Everything for a new gecko.' && lgk.images[0] === 'https://cdn.example.com/lgk.jpg' && lgk.priceCents === 129900 && lgk.costCents === 75000 && lgk.hasVariants && vars.filter(v => v.productId === lgk.id).length === 2 && vars.some(v => v.sku === 'LGK-L' && v.priceCents === 189900 && v.barcodes[0] === '6009876543227'), lgk);
-check('heat mat: not taxable → zero-rated, barcode on the product, no variants', hm && hm.vatClass === 'zero' && hm.barcodes[0] === '6001112223334' && !hm.hasVariants && hm.priceCents === 24900, hm);
+check('heat mat: "not taxable" on Shopify is not zero-rated here (Standard), barcode on the product, no variants', hm && hm.vatClass === 'standard' && hm.barcodes[0] === '6001112223334' && !hm.hasVariants && hm.priceCents === 24900, hm);
 check('the BF chesterfield was not touched by an RC import; RC got its own', ch2 && ch2.priceCents === 999900 && prods.find(x => x.id === ch.id).priceCents === 950000);
 // importing again updates, not duplicates
 await p.setInputFiles('#pr-file', { name: 'products_export.csv', mimeType: 'text/csv', buffer: Buffer.from(shopify.replace('1299.00', '1399.00')) });
