@@ -215,6 +215,7 @@ async function loadStanding() {
 function paintStanding() {
   const bar = $('billing-bar'); if (!bar) return;
   const s = standing;
+  if (s && s.test && auth.session.user) { bar.className = 'billing-bar test'; bar.innerHTML = '<strong>TEST BUSINESS</strong> · practise freely: nothing here touches the live shop, the factory, the website or any customer.'; bar.hidden = false; return; }
   if (!s || s.status === 'free' || !auth.session.user) { bar.hidden = true; return; }
   const price = 'R ' + s.plan.amount + ' a month';
   const pay = s.owner ? `<button class="btn sm" data-bill="checkout">Subscribe · ${esc(price)}</button>` : '<span>The owner subscribes.</span>';
@@ -359,7 +360,7 @@ function adminSubs() {
     { key: 'takeon', label: 'Take-on', show: false }   // the owner: the old system's customers, balances and stock
   ].filter(x => x.show || owner);
 }
-const adminData = () => ({ entities, stores, registers, users, devices, settings, editId, settingsEntity, catalogue, demoOk: !entities.length });
+const adminData = () => ({ entities, stores, registers, users, devices, settings, editId, settingsEntity, catalogue, demoOk: !entities.length, isTest: !!(standing && standing.test) });
 const prData = () => ({ entities, stores, settings, products: catalogue, variants, suppliers, prEntity, prFilter });
 // the company whose products are on screen
 const prEntityId = () => { const t = document.querySelector('.pr-tbl'); if (t) return t.dataset.entity; const sel = document.getElementById('pr-entity'); if (sel) return sel.value; const mine = entities.filter(e => auth.inEntity(e.id)); return prEntity && mine.some(e => e.id === prEntity) ? prEntity : (mine[0] || {}).id || ''; };
@@ -634,6 +635,7 @@ async function onAction(e) {
   if (b.dataset.act === 'sa-all') { salesTab.view.day = ''; return paint(); }
   switch (b.dataset.act) {
     case 'demo-build': return demo.build();
+    case 'test-space': return admin.testSpace();
     case 'entity-edit': editId = id; paint(); return;
     case 'entity-cancel': editId = ''; paint(); return;
     case 'entity-save': if (await admin.entitySave(w, adminData())) { editId = ''; paint(); } return;

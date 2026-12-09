@@ -557,3 +557,5 @@ button.link { background: none; border: 0; padding: 0; color: var(--ink-2); text
 .pr-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .35rem .8rem; }
 .pr-cat { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: 13px; }
 .pr-cat input { width: 5.5rem; }
+
+.billing-bar.test { background: #fde68a; color: #422006; } .test-card { border-left: 4px solid #f59e0b; }
