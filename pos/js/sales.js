@@ -29,7 +29,7 @@ export async function openSale(id, d) {
   try {
     const [lines, payments] = await Promise.all([list('saleLines', [['entityId', '==', sale.entityId], ['storeId', '==', sale.storeId], ['saleId', '==', id]]), list('payments', [['entityId', '==', sale.entityId], ['storeId', '==', sale.storeId], ['docId', '==', id]])]);
     lines.sort((a, b) => a.lineNo - b.lineNo);
-    openReceipt({ sale, lines, payments, vouchersSold: [], entity: d.entity, store: d.store, settings: d.settings, copy: true, fix: () => fixDetails(sale, d) });
+    openReceipt({ sale, lines, payments, vouchersSold: [], entity: d.entity, store: d.store, settings: d.settings, copy: true, fix: () => fixDetails(sale, d), ...(d.onCredit && sale.series !== 'CN' ? { credit: () => d.onCredit(sale) } : {}) });
   } catch (e) { toast('Could not open it: ' + e.message, 'warn'); }
 }
 const where = (d) => auth.session.device ? auth.deviceBody() : { entityId: d.entity.id, storeId: d.store.id };

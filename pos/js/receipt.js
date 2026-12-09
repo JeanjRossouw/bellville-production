@@ -41,13 +41,19 @@ export const specLines = (sp) => sp ? [['Model', sp.model], ['Size', sp.size], [
 const addr = (a) => [a && a.line1, a && a.line2, a && a.city, a && a.code].filter(Boolean).join(', ');
 const methodLabel = (m) => ({ cash: 'Cash', card: 'Card', eft: 'EFT', qr: 'QR', voucher: 'Gift voucher', storeCredit: 'Store credit', account: 'On account', layby: 'Lay-by', specialOrder: 'Sales order', creditNote: 'Credit note', points: 'Points' })[m] || m;
 
+// the old return-policy wording ("Goods may be returned within 7 days with this receipt, unused and in their packaging.")
+// taken out of any text it was typed into
+export const noPolicy = (t) => String(t || '').replace(/[^.\n]*\breturned within \d+ days\b[^.\n]*\.?/gi, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
 // the facts every rendering shares
 export function receiptModel({ sale, lines, payments, entity, store, settings, copy }) {
   const kind = receiptKind(sale, entity);
   const vat = !!entity.vatRegistered;
-  const header = (store && store.receiptHeader) || (settings.receipt && settings.receipt.header) || '';
-  const footer = (store && store.receiptFooter) || (settings.receipt && settings.receipt.footer) || '';
-  const policy = sale.series === 'QT' ? '' : (settings.receipt && settings.receipt.returnPolicy) || '';   // a quotation sells nothing: no returns line
+  const header = noPolicy((store && store.receiptHeader) || (settings.receipt && settings.receipt.header) || '');
+  const footer = noPolicy((store && store.receiptFooter) || (settings.receipt && settings.receipt.footer) || '');
+  // no return-policy line on any document: the shop's own terms come later (a policy kept from before is not printed, and
+  // the old wording is taken out of the header and footer too, wherever it was typed)
+  const policy = '';
   const cust = sale.customerSnapshot;
   return {
     kind, title: kindTitle(kind) + (copy ? ' · COPY' : ''), copy: !!copy, vat,

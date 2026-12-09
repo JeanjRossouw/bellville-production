@@ -70,6 +70,16 @@ await p.click('[data-act=sl-pay]'); await p.waitForSelector('#modal .pay'); awai
 // ---- Returns: find by scanning the receipt number, return 1 cushion
 await nav('returns');
 R.nav = await p.$$eval('#nav [data-view]', x => x.map(y => y.dataset.view)); check('Returns tab present', R.nav.includes('returns'), R.nav);
+// the number typed short, with the Find button; a wrong number says which company was searched
+await p.fill('#rt-q', '1'); await p.click('[data-act=rt-find]'); await p.waitForSelector('.rt-tbl', { timeout: 10000 });
+check('typed "1" + Find: BF-000001 found', /BF-000001 · R 898\.00/.test(await screenText()));
+await p.fill('#rt-q', 'bf 1'); await p.press('#rt-q', 'Enter'); await p.waitForTimeout(1200);
+check('typed "bf 1": found too', /BF-000001 · R 898\.00/.test(await screenText()));
+await p.fill('#rt-q', '999'); await p.click('[data-act=rt-find]'); await p.waitForTimeout(1200);
+R.none = await screenText(); check('a number that is not there: says which company and store were searched', /No invoice found at Bellville Furniture/.test(R.none) && /Return \/ credit/.test(R.none), R.none.slice(0, 400));
+// today's sales with That day, and by customer
+await p.click('[data-act=rt-by-date]'); await p.waitForSelector('.rt-tbl', { timeout: 10000 });
+check('That day (today): the sale', /BF-000001 · R 898\.00/.test(await screenText()));
 await p.fill('#rt-q', 'BF-000001'); await p.press('#rt-q', 'Enter'); await p.waitForSelector('.rt-tbl', { timeout: 10000 });
 R.found = await screenText(); check('the sale is shown with its lines and what was paid each', /BF-000001 · R 898\.00/.test(R.found) && /Scatter Cushion 2 R 199\.00/.test(R.found) && /Lamp 1 R 500\.00/.test(R.found), R.found.slice(0, 300));
 await p.click('[data-act=rt-qty][data-line="1"][data-d="1"]'); await p.waitForTimeout(200);
@@ -113,6 +123,13 @@ await closeModal(); await closeModal();
 const sales = await listColl('sales'); const s2 = sales.find(s => s.docNo === 'BF-000002');
 check('the new sale paid by the credit note; the cart is empty', s2 && s2.paymentMethods.join() === 'creditNote' && s2.exchangeOf === 'BF-CN-000003' && s2.totalCents === 39800, s2 && { m: s2.paymentMethods, x: s2.exchangeOf });
 await nav('sell'); check('cart cleared after the exchange', /No items yet/.test(await p.locator('.pos-right').innerText()));
+
+// ---- an invoice from Sales → Sales: Return / credit opens it in Returns
+await nav('sales'); await p.waitForTimeout(800);
+await p.click('[data-act=sa-open]:has-text("BF-000001")').catch(async () => { await p.locator('[data-act=sa-open]').last().click(); });
+await p.waitForSelector('#modal [data-rc=credit]', { timeout: 10000 }); await p.click('#modal [data-rc=credit]');
+await p.waitForSelector('.rt-tbl', { timeout: 10000 });
+R.fromSales = await screenText(); check('Return / credit on the invoice: Returns with that invoice loaded', /RETURNS/i.test(R.fromSales) && /BF-000001/.test(R.fromSales), R.fromSales.slice(0, 300));
 
 console.log(JSON.stringify({ fails, errs, ...R }, null, 1).slice(0, 5000));
 await b.close();

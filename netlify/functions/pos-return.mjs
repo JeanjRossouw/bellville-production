@@ -17,7 +17,7 @@
 // Env: FACTORY_SERVICE_ACCOUNT, POS_GROUP_ID (optional).
 import { cancelAtFactory } from './lib/factory-bridge.mjs';
 import { json, Reject, clean, randomId, nowIso, getDoc, query, serverStamp, bodyOf, patchDoc, withGroup } from './lib/pos.mjs';
-import { whoAndWhere, prepareSale, runSale, nextFromCounter, moveWrites, approved, priceOf, int } from './lib/sale.mjs';
+import { whoAndWhere, prepareSale, runSale, nextFromCounter, moveWrites, approved, priceOf, int, pad6 } from './lib/sale.mjs';
 import { vatIn, rateOn, rateFor } from '../../pos/js/money.js';
 
 const REFUND_METHODS = ['cash', 'card', 'eft', 'storeCredit'];
@@ -43,9 +43,21 @@ export const actions = {
   async find(event, b) {
     const ctx = await whoAndWhere(event, b, { noShift: true });
     let sales = [];
-    if (b.docNo) sales = await query('sales', [{ field: 'entityId', value: ctx.entityId }, { field: 'docNo', value: clean(b.docNo, 30).toUpperCase() }], 5);
-    else if (b.customerId) sales = (await query('sales', [{ field: 'entityId', value: ctx.entityId }, { field: 'customerId', value: clean(b.customerId, 60) }], 200)).filter(s => (!b.from || s.clientCreatedAt >= b.from) && (!b.to || s.clientCreatedAt <= b.to + 'T23:59:59'));
-    else if (b.date) sales = (await query('sales', [{ field: 'entityId', value: ctx.entityId }, { field: 'storeId', value: ctx.storeId }], 500)).filter(s => String(s.clientCreatedAt).slice(0, 10) === clean(b.date, 10));
+    if (b.docNo) {
+      // the number as printed (BF-000123), scanned, or typed short: "123", "000123", "bf 123" or "BF123" all find BF-000123
+      const raw = clean(b.docNo, 30).toUpperCase().replace(/\s+/g, ''), digits = (raw.match(/(\d+)$/) || [])[1] || '';
+      const prefix = String(ctx.entity.invoicePrefix || '').toUpperCase();
+      const tries = [...new Set([raw, raw.replace(/^([A-Z]+)(\d)/, '$1-$2'), digits && prefix ? prefix + '-' + pad6(Number(digits)) : ''].filter(Boolean))];
+      for (const no of tries) { sales = await query('sales', [{ field: 'entityId', value: ctx.entityId }, { field: 'docNo', value: no }], 5); if (sales.length) break; }
+    }
+    // a customer's or a day's sales: one field asked of the database, the rest sorted out here, so nothing is cut off
+    // by a limit and no extra index is needed
+    else if (b.customerId) sales = (await query('sales', [{ field: 'customerId', value: clean(b.customerId, 60) }], 1000)).filter(s => s.entityId === ctx.entityId && (!b.from || s.clientCreatedAt >= b.from) && (!b.to || s.clientCreatedAt <= b.to + 'T23:59:59'));
+    else if (b.date) {
+      // the day as the shop counts it (South African time), unless the till sends the start and end of its own day
+      const day = clean(b.date, 10), from = clean(b.from, 40) || new Date(Date.parse(day + 'T00:00:00+02:00')).toISOString(), to = clean(b.to, 40) || new Date(Date.parse(day + 'T23:59:59.999+02:00')).toISOString();
+      sales = (await query('sales', [{ field: 'clientCreatedAt', op: 'GREATER_THAN_OR_EQUAL', value: from }, { field: 'clientCreatedAt', op: 'LESS_THAN_OR_EQUAL', value: to }], 2000)).filter(s => s.entityId === ctx.entityId && (!ctx.storeId || s.storeId === ctx.storeId));
+    }
     else throw new Reject(400, 'Give a receipt number, a customer or a date.');
     sales.sort((x, y) => String(y.clientCreatedAt).localeCompare(String(x.clientCreatedAt)));
     const out = [];
