@@ -21,7 +21,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- find --
 export async function find(body) {
-  rt.busy = true; ctx.repaint();
+  rt.busy = true; rt.noReceipt = false; ctx.repaint();
   try { const r = await auth.api('find', { ...where(), ...body }, API.return); rt.results = r.sales; rt.settings = r.settings || rt.settings; rt.picked = r.sales.length === 1 ? r.sales[0] : null; rt.picks = {}; rt.reasons = {}; rt.disps = {}; }
   catch (e) { toast(e.message, 'warn'); }
   rt.busy = false; ctx.repaint();
@@ -46,13 +46,13 @@ export function returnsHtml() {
   const custs = (dd.customers || []).filter(c => !c.archived);
   return `<div class="page-head"><h1>Returns</h1><p class="sub">${rt.noReceipt ? 'Without a receipt: store credit only, a manager’s PIN' : 'Within ' + rt.settings.windowDays + ' days; a manager’s PIN after that or for made-to-order'}</p></div>
     <div class="toolbar">
-      <label class="pos-search-wrap" style="flex:1 1 300px">${icon('search')}<input id="rt-q" class="pos-in" placeholder="Scan the receipt barcode or type the sale number" value="${esc(rt.q)}" autocomplete="off"></label>
+      <label class="pos-search-wrap" style="flex:1 1 300px">${icon('search')}<input id="rt-q" class="pos-in" placeholder="Scan the invoice barcode or type its number, e.g. 123" value="${esc(rt.q)}" autocomplete="off" enterkeyhint="search"></label><button class="btn primary sm" data-act="rt-find">Find</button>
       <select id="rt-cust"><option value="">By customer…</option>${custs.map(c => `<option value="${esc(c.id)}"${rt.customer === c.id ? ' selected' : ''}>${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''}</option>`).join('')}</select>
       <input id="rt-date" type="date" class="in-sm" value="${today()}" title="Sales on a day"><button class="btn ghost sm" data-act="rt-by-date">That day</button>
       <button class="btn ${rt.noReceipt ? 'primary' : 'ghost'} sm" data-act="rt-noreceipt">${rt.noReceipt ? '✓ No receipt' : 'No receipt'}</button>
     </div>
     ${rt.noReceipt ? noReceiptHtml(dd) : (rt.results && rt.results.length > 1 && !rt.picked ? `<div class="card" style="padding:0"><div class="pk-list">${rt.results.map(x => `<button class="pk-row" data-act="rt-pick" data-id="${esc(x.sale.id)}"><strong>${esc(x.sale.docNo)} · ${esc(money(x.sale.totalCents))}</strong><span>${esc(niceDate(x.sale.clientCreatedAt))} ${esc(niceTime(x.sale.clientCreatedAt))} · ${esc(x.sale.customerSnapshot ? x.sale.customerSnapshot.name : 'walk-in')} · ${x.lines.length} line${x.lines.length === 1 ? '' : 's'}</span></button>`).join('')}</div></div>`
-      : rt.results && !rt.results.length ? '<div class="card muted">No sale found. Check the number, or do a return without a receipt.</div>'
+      : rt.results && !rt.results.length ? `<div class="card muted">No invoice found at ${esc(dd.entity.tradingName || dd.entity.legalName || 'this company')}${dd.store ? ' (' + esc(dd.store.name) + ')' : ''}. Check the number, or the store at the top (each company has its own invoices). It can also be opened from Sales → Sales: tap the invoice, then Return / credit.</div>`
       : rt.picked ? pickedHtml(rt.picked) : '<div class="card muted">Scan the receipt, type its number, choose a customer, or pick a day.</div>')}
     ${lines.length ? `<div class="card rt-sum"><h2>Credit</h2>
       ${lines.map(l => `<div class="x-row"><span>${esc(l.name)} × ${l.qty} <span class="muted">· ${esc(l.reason)} · ${esc((DISP.find(x => x[0] === l.disposition) || [])[1] || l.disposition)}</span></span><strong>${esc(money(l.lineTotalCents))}</strong></div>`).join('')}
@@ -85,7 +85,8 @@ function noReceiptHtml(dd) {
 
 // ------------------------------------------------------------- actions --
 export async function action(act, b) {
-  if (act === 'rt-by-date') { const dt = document.getElementById('rt-date').value; return find({ date: dt }); }
+  if (act === 'rt-find') { const q = document.getElementById('rt-q'); rt.q = q ? q.value.trim() : ''; if (!rt.q) return toast('Scan the invoice or type its number.', 'warn'); return find({ docNo: rt.q }); }
+  if (act === 'rt-by-date') { const dt = document.getElementById('rt-date').value; if (!dt) return toast('Pick the day.', 'warn'); const from = new Date(dt + 'T00:00:00'), to = new Date(dt + 'T23:59:59.999'); return find({ date: dt, from: from.toISOString(), to: to.toISOString() }); }
   if (act === 'rt-noreceipt') { rt.noReceipt = !rt.noReceipt; rt.picked = null; rt.results = null; rt.picks = {}; return ctx.repaint(); }
   if (act === 'rt-pick') { rt.picked = rt.results.find(x => x.sale.id === b.dataset.id) || null; rt.picks = {}; return ctx.repaint(); }
   if (act === 'rt-unpick') { rt.picked = null; return ctx.repaint(); }

@@ -613,7 +613,7 @@ async function onAction(e) {
   if (b.dataset.act.startsWith('sl-')) return sell.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('fb-')) return fabricsTab.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('qt-')) return quotesTab.action(b.dataset.act, b);
-  if (b.dataset.act === 'sa-open') return salesTab.openSale(id, { ...sellData(), sales: storeSales });
+  if (b.dataset.act === 'sa-open') return salesTab.openSale(id, { ...sellData(), sales: storeSales, onCredit: (s) => { view = 'returns'; returns.rt.q = s.docNo; paint(); window.scrollTo(0, 0); returns.find({ docNo: s.docNo }); } });
   if (b.dataset.act.startsWith('rg-')) return register.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('rt-')) return returns.action(b.dataset.act, b);
   if (b.dataset.act.startsWith('lb-')) return laybys.action(b.dataset.act, b);
