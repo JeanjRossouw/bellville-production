@@ -140,7 +140,7 @@ check('Sales has Sales orders and Quotes', R.nav.includes('orders') && R.nav.inc
 await nav('sell');
 await p.click('.pos-tile:has-text("Chesterfield 3 Seater")'); await p.waitForTimeout(300);
 await p.click('[data-act=sl-note]'); await p.waitForSelector('#ln-fab');
-await p.fill('#ln-fab .fb-pick-q', 'acap'); await p.waitForTimeout(200); await p.click('.fb-pick-row:has-text("Acapella")'); await p.click('#modal-ok'); await p.waitForTimeout(300);
+await p.fill('#ln-fab .fb-pick-q', 'acap'); await p.waitForTimeout(200); await p.click('.fb-pick-row:has-text("Acapella")'); await p.fill('#ln-colour', 'Navy'); await p.fill('#ln-note', 'Piping in grey'); await p.click('#modal-ok'); await p.waitForTimeout(300);
 check('the buttons: Sales order and Quote', /Sales order/.test(await txt('[data-act=sl-special]')) && /Quote/.test(await txt('[data-act=sl-quote]')));
 await p.click('[data-act=sl-special]'); R.noCust = await toast();
 check('a sales order needs the customer, said so', /A sales order needs the customer/.test(R.noCust), R.noCust);
@@ -158,6 +158,7 @@ await p.click('[data-act=qt-load]'); await p.waitForTimeout(800); R.loaded = awa
 const c = await cartLine();
 check('loaded into the sale at the quoted price, with the fabric and the quote', /is in the sale at its quoted prices/.test(R.loaded) && c.quoteId && c.lines[0].unitPriceCents === 2204100 && c.lines[0].listPriceCents === 2264100 && c.lines[0].spec.fabricId === 'f_acap' && c.lines[0].quote.docNo === 'BF-QT-000007', [R.loaded, c.lines[0]]);
 check('the line says quoted', /quoted BF-QT-000007/i.test(await txt('.pos-cart')));
+check('the colour and the note typed on the quote come across (the note without the specification read back)', c.lines[0].spec.colour === 'Navy' && c.lines[0].note === 'Piping in grey', [c.lines[0].spec, c.lines[0].note]);
 check('the cart says where it came from', /From quote BF-QT-000007 at its prices/.test(await txt('.pos-cart')));
 
 // ---- Edit: the quote back in the cart to change, Quote saves it as revision 2 over the same number

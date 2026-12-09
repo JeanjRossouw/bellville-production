@@ -46,7 +46,8 @@ function orderView(so, shop) {
     openedAt: so.openedAt || so.createdAt || '', expectedAt: so.expectedAt || '',
     lines: linesOf(so.lines), totalCents: so.totalCents, paidCents: so.paidCents || 0, balanceCents: so.balanceCents || 0,
     minDepositCents: so.status === 'quoted' ? Math.max(0, (so.minDepositCents || 0) - (so.paidCents || 0)) : 0,
-    payments: (so.history || []).map(h => ({ at: h.at, amountCents: h.amountCents })),
+    // only money that came in: a payment marked not received, or still awaiting the bank, is not the client's to see as paid
+    payments: (so.history || []).filter(h => h.status !== 'void' && h.status !== 'awaiting').map(h => ({ at: h.at, amountCents: h.amountCents })),
     delivery: dv ? { kind: dv.kind, date: dv.date, slot: dv.slot || '', confirmed: !!dv.confirmed, requested: !!dv.requested, driverName: so.status === 'outForDelivery' ? dv.driverName || '' : '', onTheWay: so.status === 'outForDelivery' && !!dv.onTheWayAt } : null,
     address: (so.customerSnapshot || {}).address || {},
     completedAt: done ? so.completedAt || '' : '', invoiceNo: done ? so.completedDocNo || '' : ''

@@ -545,13 +545,23 @@ function voidSale() {
 export function clearCart() { sale.cart = freshCart(); persist(); }
 // a quote into the sale: its lines at the quoted prices, its discounts and its customer; the server holds the
 // till to those prices only while the quote is open and valid, and marks it used when the sale or the order is written
+// the note typed on a quote's line (a colour, a size …): the quote keeps it with the specification read back after it,
+// which the line's own specification shows already, so only what was typed comes across
+// (the server's specNote: every field but the notes, the model left out when it is the line's name)
+const SPEC_LABELS = [['model', 'Model'], ['size', 'Size'], ['fabric', 'Fabric'], ['colour', 'Colour'], ['legs', 'Legs']];
+export function quoteNote(ql) {
+  const n = String(ql.note || ''), sp = ql.spec;
+  if (!sp) return n;
+  const suffix = SPEC_LABELS.filter(f => sp[f[0]]).map(f => f[1] + ' ' + sp[f[0]]).filter(x => x !== 'Model ' + ql.name).join(' · ');
+  return !suffix ? n : n === suffix ? '' : n.endsWith(' · ' + suffix) ? n.slice(0, -(suffix.length + 3)) : n;
+}
 export function loadQuote(q, opts = {}) {
   const lines = [];
   for (const ql of q.lines || []) {
     const p = d().products.find(x => x.id === ql.productId) || null, v = p && ql.variantId ? d().variants.find(x => x.id === ql.variantId) || null : null;
     if (!ql.custom && !p) { toast(ql.name + ' is no longer in the catalogue: the quote cannot be loaded.', 'warn'); return false; }
     const l = { lineId: newId('x'), productId: ql.productId || '', variantId: ql.variantId || '', itemId: v ? v.id : p ? p.id : '', name: ql.name, sku: ql.sku || '', barcode: '', qty: ql.qty,
-      listPriceCents: ql.unitPriceCents, unitPriceCents: ql.unitPriceCents, priceOverride: null, discountCents: ql.discountCents || 0, discountPct: ql.discountPct || 0, discountReason: ql.discountReason || '', discountBy: null, note: '',
+      listPriceCents: ql.unitPriceCents, unitPriceCents: ql.unitPriceCents, priceOverride: null, discountCents: ql.discountCents || 0, discountPct: ql.discountPct || 0, discountReason: ql.discountReason || '', discountBy: null, note: quoteNote(ql),
       type: ql.custom ? 'nonstock' : p.type, vatClass: ql.vatClass || 'standard', trackStock: !!ql.trackStock, costCents: ql.costCents || 0, custom: !!ql.custom,
       ...(ql.spec ? { spec: { model: ql.spec.model || '', size: ql.spec.size || '', fabric: ql.spec.fabric || '', fabricId: ql.spec.fabricId || '', frame: !!ql.spec.frame, colour: ql.spec.colour || '', legs: ql.spec.legs || '', notes: ql.spec.notes || '' } } : {}),
       quote: { id: q.id, lineNo: ql.lineNo, docNo: q.docNo } };
