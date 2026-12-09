@@ -183,10 +183,15 @@ export async function query(coll, filters, limit = 500, orderBy) {
   const parts = (filters || []).map(f => ({ fieldFilter: { field: { fieldPath: f.field }, op: f.op || 'EQUAL', value: toFs(f.value) } }));
   const where = parts.length === 1 ? parts[0] : parts.length ? { compositeFilter: { op: 'AND', filters: parts } } : undefined;
   const sq = { from: [{ collectionId: coll }], ...(where ? { where } : {}), limit };
-  if (orderBy) sq.orderBy = [{ field: { fieldPath: orderBy.field }, direction: orderBy.desc ? 'DESCENDING' : 'ASCENDING' }];
+  // a filter and a sort together need a composite index set up in the live database (the emulator never asks for one):
+  // with a filter the rows are sorted here instead, so a missing index can never break a screen
+  const sortHere = !!(orderBy && parts.length);
+  if (orderBy && !sortHere) sq.orderBy = [{ field: { fieldPath: orderBy.field }, direction: orderBy.desc ? 'DESCENDING' : 'ASCENDING' }];
   const res = await call('POST', `${root()}/${enc('pos/' + groupId())}:runQuery`, { structuredQuery: sq });
   if (!res.ok) throw new Error(`Firestore query ${coll} failed: ${await res.text()}`);
-  return (await res.json()).filter(r => r.document).map(r => docOf(r.document));
+  const rows = (await res.json()).filter(r => r.document).map(r => docOf(r.document));
+  if (sortHere) { const f = orderBy.field, dir = orderBy.desc ? -1 : 1; rows.sort((a, b) => (a[f] < b[f] ? -1 : a[f] > b[f] ? 1 : 0) * dir); }
+  return rows;
 }
 
 // Several writes that all happen or none. Each: { create|set|update|delete, coll, id, data }.
