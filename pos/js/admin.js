@@ -19,7 +19,7 @@ export const SERIES = [
 ];
 export const defaultSettings = () => ({
   vat: { rates: [{ rateBp: 1500, effectiveFrom: '2018-04-01' }] },
-  receipt: { header: '', footer: 'Thank you for your support.', returnPolicy: 'Goods may be returned within 7 days with this receipt, unused and in their packaging.' },
+  receipt: { header: '', footer: 'Thank you for your support.', returnPolicy: '' },
   discounts: { maxPctByRole: { cashier: 5, supervisor: 15, manager: 50, owner: 100 } },
   cash: { varianceLimitCents: 5000 },
   layby: { minDepositPct: 20, termDays: 90, penaltyPct: 1, frequency: 'monthly', reminderDays: 3 },
@@ -213,7 +213,6 @@ export function settingsHtml(d) {
       <div class="card"><h2>Receipts</h2>
         ${field('Header (under the company name)', 'se-rhead', { type: 'textarea', value: s.receipt.header, placeholder: 'e.g. Shop 4, Bellville Mall · 021 000 0000' })}
         ${field('Footer', 'se-rfoot', { type: 'textarea', value: s.receipt.footer })}
-        ${field('Return policy (printed on every receipt)', 'se-policy', { type: 'textarea', value: s.receipt.returnPolicy, rows: 3 })}
       </div>
       <div class="card"><h2>Discounts: the most each role may give</h2>
         <div class="grid four">${['cashier', 'supervisor', 'manager', 'owner'].map(r => field(r[0].toUpperCase() + r.slice(1) + ' %', 'se-disc-' + r, { value: pct(r), type: 'number', min: 0, max: 100 })).join('')}</div>
@@ -302,7 +301,7 @@ export function settingsRead(w) {
   const num = (id, min, max, dflt) => { const n = Number(val(w, id)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt; };
   return {
     vat: { rates },
-    receipt: { header: val(w, 'se-rhead'), footer: val(w, 'se-rfoot'), returnPolicy: val(w, 'se-policy') },
+    receipt: { header: val(w, 'se-rhead'), footer: val(w, 'se-rfoot'), returnPolicy: '' },
     pricing: { targetMarkupPct: val(w, 'se-pr-target') === '' ? null : num('se-pr-target', 0, 2000, null), byCategory: Object.fromEntries([...w.querySelectorAll('[data-prcat]')].filter(x => x.value.trim() !== '' && Number.isFinite(Number(x.value)) && Number(x.value) >= 0).map(x => [x.dataset.prcat, Math.min(2000, Math.round(Number(x.value) * 10) / 10)])) },
     discounts: { maxPctByRole: { cashier: num('se-disc-cashier', 0, 100, 5), supervisor: num('se-disc-supervisor', 0, 100, 15), manager: num('se-disc-manager', 0, 100, 50), owner: num('se-disc-owner', 0, 100, 100) } },
     cash: { varianceLimitCents: centsOf(val(w, 'se-variance')) },

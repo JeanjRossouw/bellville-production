@@ -211,7 +211,7 @@ R: members of the store. W: owner or manager of the entity, except
 vat {
   rates [ { rateBp, effectiveFrom 'YYYY-MM-DD' } ]      // rate in force = the latest effectiveFrom <= the document date
 }
-receipt { header, footer, returnPolicy }
+receipt { header, footer, returnPolicy (no longer printed or set: kept empty) }
 discounts { maxPctByRole { cashier, supervisor, manager, owner } }    // whole percents
 cash { varianceLimitCents }                                            // beyond this a close needs a manager
 layby { minDepositPct, termDays (the longest), penaltyPct (≤ 1), frequency, reminderDays }

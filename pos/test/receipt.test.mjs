@@ -70,7 +70,7 @@ await p.waitForSelector('#login-pin .pinpad'); await pinType('#login-pin', '1111
 // 1. R 25: a till slip
 await scan('PEN'); await payCash(); await p.waitForSelector('#modal .rc-paper');
 R.slip = await receiptText();
-check('≤ R 50: a till slip with the company, VAT no, number, barcode and policy', /TILL SLIP/.test(R.slip) && /VAT no 4123456789/.test(R.slip) && /BF-000001/.test(R.slip) && /7 days with this receipt/.test(R.slip) && (await p.locator('#modal .rc-paper .bar svg').count()) === 1, R.slip);
+check('≤ R 50: a till slip with the company, VAT no, number, barcode, no return policy', /TILL SLIP/.test(R.slip) && /VAT no 4123456789/.test(R.slip) && /BF-000001/.test(R.slip) && !/7 days with this receipt|returned within/i.test(R.slip) && (await p.locator('#modal .rc-paper .bar svg').count()) === 1, R.slip);
 await p.click('#modal [data-rc=slip]'); await p.waitForTimeout(200); R.slipPrint = await printed(); check('80 mm print page made', /size: 80mm/.test(R.slipPrint) && /BF-000001/.test(R.slipPrint) && !/COPY/.test(R.slipPrint));
 const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#modal [data-rc=escpos]')]);
 const bytes = fs.readFileSync(await dl.path());
