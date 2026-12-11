@@ -29,7 +29,7 @@ export function tagsOf(d, p, fab, disc) {
   if (sizes.length) return sizes.map(z => one(p.name + ' · ' + z.size, z.framePriceCents, z.fabricMetres, z.framePriceCents));
   return [one(p.name, framePriceOf(p, null), fabricMetresOf(p, null), p.priceCents)];
 }
-const tagHtml = (t, co) => `<div class="tg"><div class="tg-co">${esc(co)}</div><div class="tg-name">${esc(t.name)}</div>
+const tagHtml = (t, co, logo) => `<div class="tg"><div class="tg-co">${logo ? `<img class="tg-logo" src="${esc(logo)}" alt="${esc(co)}">` : esc(co)}</div><div class="tg-name">${esc(t.name)}</div>
   ${t.dims ? `<div class="tg-dims">${esc(t.dims)}</div>` : ''}
   <table class="tg-rows">
     ${t.frame > 0 && t.fabric ? `<tr><td>Fabric<div class="tg-s">${esc(t.metres + ' m · ' + t.fabric)}<br>${esc(tagRand(t.perM))} per metre</div></td><td>${esc(tagRand(t.fabricC))}</td></tr>` : t.frame > 0 ? `<tr><td>Fabric<div class="tg-s">${t.metres ? esc(t.metres + ' m') + ' of ' : ''}the fabric of your choice</div></td><td></td></tr>` : ''}
@@ -37,17 +37,17 @@ const tagHtml = (t, co) => `<div class="tg"><div class="tg-co">${esc(co)}</div><
     ${t.off ? `<tr class="tg-off"><td>${esc(t.offLabel || 'Discount')}</td><td>− ${esc(tagRand(t.off))}</td></tr>` : ''}
   </table>
   <div class="tg-total"><span>Total</span><strong>${esc(tagRand(t.total))}</strong></div></div>`;
-export function tagsPage(tags, co) {
+export function tagsPage(tags, co, logo) {
   const css = `@page { size: 103mm 128mm; margin: 0; } html, body { margin: 0; }
     .tg { box-sizing: border-box; width: 103mm; height: 128mm; padding: 9mm 8mm; font-family: Arial, Helvetica, sans-serif; color: #111; display: flex; flex-direction: column; overflow: hidden; break-after: page; page-break-after: always; }
     .tg:last-child { break-after: auto; page-break-after: auto; }
     .tg-co { font-size: 8pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; border-bottom: .4mm solid #111; padding-bottom: 2mm; margin-bottom: 5mm; }
-    .tg-name { font-size: 18pt; font-weight: 700; line-height: 1.1; } .tg-dims { font-size: 9pt; color: #444; margin-top: 1.5mm; }
+    .tg-logo { display: block; max-height: 16mm; max-width: 40mm; } .tg-name { font-size: 18pt; font-weight: 700; line-height: 1.1; } .tg-dims { font-size: 9pt; color: #444; margin-top: 1.5mm; }
     .tg-rows { width: 100%; border-collapse: collapse; margin-top: 6mm; font-size: 10pt; } .tg-rows td { padding: 1.6mm 0; border-bottom: .2mm solid #ccc; vertical-align: top; } .tg-rows td:last-child { text-align: right; white-space: nowrap; font-weight: 700; padding-left: 3mm; }
     .tg-s { font-size: 8pt; color: #555; font-weight: 400; margin-top: .5mm; } .tg-off td { color: #b00020; }
     .tg-total { margin-top: auto; display: flex; justify-content: space-between; align-items: baseline; border-top: .6mm solid #111; padding-top: 3mm; } .tg-total span { font-size: 11pt; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; } .tg-total strong { font-size: 30pt; font-weight: 800; }
     @media screen { body { background: #ddd; } .tg { background: #fff; margin: 6mm auto; box-shadow: 0 0 0 1px #bbb; } }`;
-  return { body: tags.map(t => tagHtml(t, co)).join(''), css };
+  return { body: tags.map(t => tagHtml(t, co, logo)).join(''), css };
 }
 const pref = (k, d) => { try { const v = localStorage.getItem('pos.card.' + k); return v == null ? d : v; } catch (e) { return d; } };
 const keep = (k, v) => { try { localStorage.setItem('pos.card.' + k, String(v)); } catch (e) { /* only a convenience */ } };
@@ -125,7 +125,7 @@ export function printPriceCards(d, items, what, eid) {
         const pct = Number(String(val(w, 'pc-disc')).replace(',', '.')) || 0;
         if (pct < 0 || pct >= 100) { toast('A discount from 0 to 99 %.', 'warn'); return false; }
         const tags = list.flatMap(p => tagsOf(d, p, fab, pct > 0 ? { pct, label: (val(w, 'pc-disclabel') || 'Discount') + ' ' + pct + '%' } : null));
-        const page = tagsPage(tags, ent.tradingName || ent.legalName || '');
+        const page = tagsPage(tags, ent.tradingName || ent.legalName || '', ent.logoUrl || '');
         openPrint('Price tags', page.body, page.css);
         return true;
       }

@@ -18,7 +18,7 @@ async function call(action, body = {}) {
   return j;
 }
 
-const shopHead = (s) => `<div class="shop"><div><h1>${esc(s.name)}</h1><div class="sub">${esc([s.store, s.address].filter(Boolean).join(' · '))}</div></div>
+const shopHead = (s) => `<div class="shop"><div>${s.logo ? `<img class="shop-logo" src="${esc(s.logo)}" alt="${esc(s.name)}">` : `<h1>${esc(s.name)}</h1>`}<div class="sub">${esc([s.store, s.address].filter(Boolean).join(' · '))}</div></div>
   ${s.phone ? `<div class="actions no-print"><a class="btn ghost sm" href="https://wa.me/${waDigits(s.phone)}">WhatsApp us</a><a class="btn ghost sm" href="tel:${esc(s.phone.replace(/\s/g, ''))}">Call</a></div>` : ''}</div>`;
 const items = (lines) => lines.map(l => `<div class="item"><div class="x"><span>${esc(l.qty + ' × ' + l.name)}</span><strong>${esc(money(l.totalCents))}</strong></div>${l.spec.map(x => `<div class="spec">${esc(x)}</div>`).join('')}</div>`).join('');
 

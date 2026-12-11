@@ -79,7 +79,7 @@ export function receiptModel({ sale, lines, payments, entity, store, settings, c
 export function slipHtml(m) {
   const row = (a, b, cls = '') => `<div class="r ${cls}"><span>${a}</span><span>${b}</span></div>`;
   return `<div class="slip">
-    <div class="c"><div class="co">${esc(m.company.name)}</div>${m.store ? `<div>${esc(m.store.name)}</div>` : ''}${m.header ? `<div class="s">${esc(m.header).replace(/\n/g, '<br>')}</div>` : ''}${m.company.vatNo ? `<div class="s">VAT no ${esc(m.company.vatNo)}</div>` : ''}${m.company.regNo && m.kind === 'full' ? `<div class="s">Reg no ${esc(m.company.regNo)}</div>` : ''}</div>
+    <div class="c">${m.company.logoUrl ? `<img class="slip-logo" src="${esc(m.company.logoUrl)}" alt="${esc(m.company.name)}">` : `<div class="co">${esc(m.company.name)}</div>`}${m.store ? `<div>${esc(m.store.name)}</div>` : ''}${m.header ? `<div class="s">${esc(m.header).replace(/\n/g, '<br>')}</div>` : ''}${m.company.vatNo ? `<div class="s">VAT no ${esc(m.company.vatNo)}</div>` : ''}${m.company.regNo && m.kind === 'full' ? `<div class="s">Reg no ${esc(m.company.regNo)}</div>` : ''}</div>
     <div class="c t">${esc(m.title)}</div>
     ${row('No', '<b>' + esc(m.docNo) + '</b>')}${row('Date', esc(niceDate(m.date) + ' ' + niceTime(m.date)))}${m.cashier ? row('Served by', esc(m.cashier)) : ''}
     ${m.creditNote ? `<div class="s c">${m.creditNote.noReceipt ? 'Returned without a receipt · store credit' : 'Against ' + esc(m.creditNote.saleDocNo)}${m.creditNote.exchangeSaleId ? ' · exchanged' : ''}</div>` : ''}
@@ -116,6 +116,7 @@ export const SLIP_CSS = `
   .slip .hr { border-top: 1px dashed #000; margin: 4px 0; } .slip .ln { margin: 2px 0; } .slip .tot { font-size: 13.5px; font-weight: 700; margin: 3px 0; }
   .slip .box { border: 1px solid #000; padding: 3px 5px; margin: 4px 0; } .slip .bar { margin: 6px 0 2px; } .slip .bar svg { width: 60mm; height: 12mm; display: block; margin: 0 auto; }
   .slip .pol { margin-top: 6px; border-top: 1px dashed #000; padding-top: 4px; white-space: normal; }
+  .slip .slip-logo { display: block; max-width: 42mm; max-height: 24mm; margin: 0 auto 2px; }
   .slip .spec-img { display: block; max-width: 40mm; max-height: 30mm; margin: 2px 0; }
   .slip .sig img { display: block; max-width: 60mm; max-height: 20mm; margin: 4px auto 0; } .slip .sigline { margin-top: 10px; line-height: 2.2; }`;
 
