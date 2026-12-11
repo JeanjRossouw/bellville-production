@@ -65,7 +65,7 @@ export function companiesHtml(d) {
     <div class="fld"><span>Document prefixes</span><div class="prefix-grid">${SERIES.map(s => `<label>${esc(s.label)}<input id="en-${s.key}" value="${esc(e[s.key] || '')}" placeholder="${esc((e.id || 'XX') + s.suffix)}"></label>`).join('')}</div></div>
     ${addrFields('en', e.address)}
     ${row(field('Phone', 'en-phone', { value: e.phone }), field('Email', 'en-email', { value: e.email, type: 'email' }))}
-    ${row(field('Website', 'en-web', { value: e.website }), field('Logo (link to a PNG or JPG)', 'en-logo', { value: e.logoUrl, placeholder: 'https://… (prints at the top of invoices and quotes)' }))}
+    ${row(field('Website', 'en-web', { value: e.website }), `<div class="fld"><span>Logo (on invoices, quotes, slips, price tags and the client's order page)</span><input type="hidden" id="en-logo" value="${esc(e.logoUrl || '')}"><div class="logo-pick"><img id="en-logo-img" alt=""${e.logoUrl ? ` src="${esc(e.logoUrl)}"` : ' hidden'}><label class="btn ghost sm">Upload logo<input type="file" id="en-logo-file" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="btn ghost sm" data-act="logo-clear"${e.logoUrl ? '' : ' hidden'}>Remove</button></div></div>`)}
     <div class="fld"><span>Bank details (on invoices)</span>${row(field('Bank', 'en-bank', { value: e.bank && e.bank.name }), field('Account name', 'en-bankname', { value: e.bank && e.bank.accountName }))}${row(field('Account number', 'en-bankno', { value: e.bank && e.bank.accountNo }), field('Branch code', 'en-branch', { value: e.bank && e.bank.branchCode }))}</div>
     ${editing ? check('Active', 'en-active', e.active !== false) : ''}
     <div class="card-actions"><button class="btn primary" data-act="entity-save">${editing ? 'Save' : 'Add company'}</button>${editing ? '<button class="btn ghost" data-act="entity-cancel">Cancel</button>' : ''}</div>
@@ -356,3 +356,31 @@ export async function testSpace() {
       try { const r = await auth.api('testSpace', { email, continueUrl: location.origin + '/pos/' }); toast(r.text); return true; } catch (e) { toast(e.message, 'warn'); return false; }
     } });
 }
+
+// the company's logo from a picture file: its white border trimmed, made no bigger than 600 px, the white made see-through
+// (so it sits on any paper), kept on the company as a picture (a data link) so it needs no website of its own
+export async function logoFromFile(file) {
+  const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+  const img = new Image(); img.src = url; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let i = 0; i < c.width; i++) { const k = (y * c.width + i) * 4; if (d[k + 3] > 20 && (d[k] + d[k + 1] + d[k + 2]) / 3 < 220) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1; }
+  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02); x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(c.width - 1, x1 + pad); y1 = Math.min(c.height - 1, y1 + pad);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, s = Math.min(1, 600 / Math.max(w, h));
+  const o = document.createElement('canvas'); o.width = Math.max(1, Math.round(w * s)); o.height = Math.max(1, Math.round(h * s));
+  const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(c, x0, y0, w, h, 0, 0, o.width, o.height);
+  const od = ox.getImageData(0, 0, o.width, o.height);
+  for (let k = 0; k < od.data.length; k += 4) { const v = (od.data[k] + od.data[k + 1] + od.data[k + 2]) / 3; if (v > 240) od.data[k + 3] = 0; }
+  ox.putImageData(od, 0, 0);
+  const png = o.toDataURL('image/png');
+  if (png.length > 700000) throw new Error('That picture is too detailed for a logo: use a simpler PNG or JPG.');
+  return png;
+}
+export async function onLogoFile(w, input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  try { const url = await logoFromFile(f); w.querySelector('#en-logo').value = url; const im = w.querySelector('#en-logo-img'); im.src = url; im.hidden = false; const rm = w.querySelector('[data-act=logo-clear]'); if (rm) rm.hidden = false; toast('Logo ready: tap Save to keep it.'); }
+  catch (e) { toast(e.message || 'That file is not a picture.', 'warn'); }
+  input.value = '';
+}
+export function clearLogo(w) { w.querySelector('#en-logo').value = ''; const im = w.querySelector('#en-logo-img'); im.removeAttribute('src'); im.hidden = true; const rm = w.querySelector('[data-act=logo-clear]'); if (rm) rm.hidden = true; }

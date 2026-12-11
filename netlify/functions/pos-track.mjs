@@ -30,7 +30,7 @@ async function shopOf(entityId, storeId) {
   const e = (await getDoc('entities', entityId)) || {};
   const s = storeId ? (await getDoc('stores', storeId)) || {} : {};
   const a = s.address || {};
-  return { name: e.tradingName || e.legalName || '', store: s.name || '', phone: s.phone || '', email: s.email || '', address: [a.line1, a.line2, a.city].filter(Boolean).join(', ') };
+  return { name: e.tradingName || e.legalName || '', logo: /^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/.test(e.logoUrl || '') ? e.logoUrl : '', store: s.name || '', phone: s.phone || '', email: s.email || '', address: [a.line1, a.line2, a.city].filter(Boolean).join(', ') };
 }
 
 function orderView(so, shop) {
