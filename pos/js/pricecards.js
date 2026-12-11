@@ -5,13 +5,50 @@
 import { esc, toast, field, val, openModal, openPrint } from './ui.js';
 import { barcodeSvg, encodable } from './barcode.js';
 import { labelPrice } from './products.js';
-import { frameSizesOf, fabricMetresOf } from './special-terms.js';
+import { frameSizesOf, fabricMetresOf, framePriceOf, fabricCentsFor, fabricLabel } from './special-terms.js';
+import { pickerHtml, wirePicker, pickedFabric } from './fabrics.js';
 
 const SIZES = [
   { key: 'a6', label: 'A6 · four cards on an A4 page', per: 4, w: 105, h: 148.5 },
   { key: 'a5', label: 'A5 · two cards on an A4 page (landscape halves)', per: 2, w: 210, h: 148.5 },
-  { key: 'a4', label: 'A4 · one card a page', per: 1, w: 210, h: 297 }
+  { key: 'a4', label: 'A4 · one card a page', per: 1, w: 210, h: 297 },
+  { key: 'tag', label: 'Sofa price tag · 103 × 128 mm, one a page (frame + fabric)', tag: true }
 ];
+// the sofa price tag's money: whole rand, a space between the thousands (R24 000)
+export const tagRand = (cents) => 'R' + Math.round((Number(cents) || 0) / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+// a tag a product, or a size of a design sold by size: the frame + the metres × the fabric's price per metre, an
+// optional discount, the total. Without a frame price the product's own price is the total.
+export function tagsOf(d, p, fab, disc) {
+  const one = (name, frame, metres, fallback) => {
+    const perM = fab ? Math.round(fab.priceCents || 0) : 0, fabricC = fab && frame > 0 ? fabricCentsFor(metres, perM) : 0;
+    const before = frame > 0 ? frame + fabricC : fallback;
+    const off = disc && disc.pct > 0 ? Math.round(before * disc.pct / 100) : 0;
+    return { name, dims: p.dimensions || '', frame, metres, fabric: fab ? fabricLabel(fab) : '', perM, fabricC, before, off, offLabel: disc ? disc.label : '', total: before - off };
+  };
+  const sizes = frameSizesOf(p);
+  if (sizes.length) return sizes.map(z => one(p.name + ' · ' + z.size, z.framePriceCents, z.fabricMetres, z.framePriceCents));
+  return [one(p.name, framePriceOf(p, null), fabricMetresOf(p, null), p.priceCents)];
+}
+const tagHtml = (t, co) => `<div class="tg"><div class="tg-co">${esc(co)}</div><div class="tg-name">${esc(t.name)}</div>
+  ${t.dims ? `<div class="tg-dims">${esc(t.dims)}</div>` : ''}
+  <table class="tg-rows">
+    ${t.frame > 0 && t.fabric ? `<tr><td>Fabric<div class="tg-s">${esc(t.metres + ' m · ' + t.fabric)}<br>${esc(tagRand(t.perM))} per metre</div></td><td>${esc(tagRand(t.fabricC))}</td></tr>` : t.frame > 0 ? `<tr><td>Fabric<div class="tg-s">${t.metres ? esc(t.metres + ' m') + ' of ' : ''}the fabric of your choice</div></td><td></td></tr>` : ''}
+    ${t.frame > 0 ? `<tr><td>Frame</td><td>${esc(tagRand(t.frame))}</td></tr>` : ''}
+    ${t.off ? `<tr class="tg-off"><td>${esc(t.offLabel || 'Discount')}</td><td>− ${esc(tagRand(t.off))}</td></tr>` : ''}
+  </table>
+  <div class="tg-total"><span>Total</span><strong>${esc(tagRand(t.total))}</strong></div></div>`;
+export function tagsPage(tags, co) {
+  const css = `@page { size: 103mm 128mm; margin: 0; } html, body { margin: 0; }
+    .tg { box-sizing: border-box; width: 103mm; height: 128mm; padding: 9mm 8mm; font-family: Arial, Helvetica, sans-serif; color: #111; display: flex; flex-direction: column; overflow: hidden; break-after: page; page-break-after: always; }
+    .tg:last-child { break-after: auto; page-break-after: auto; }
+    .tg-co { font-size: 8pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; border-bottom: .4mm solid #111; padding-bottom: 2mm; margin-bottom: 5mm; }
+    .tg-name { font-size: 18pt; font-weight: 700; line-height: 1.1; } .tg-dims { font-size: 9pt; color: #444; margin-top: 1.5mm; }
+    .tg-rows { width: 100%; border-collapse: collapse; margin-top: 6mm; font-size: 10pt; } .tg-rows td { padding: 1.6mm 0; border-bottom: .2mm solid #ccc; vertical-align: top; } .tg-rows td:last-child { text-align: right; white-space: nowrap; font-weight: 700; padding-left: 3mm; }
+    .tg-s { font-size: 8pt; color: #555; font-weight: 400; margin-top: .5mm; } .tg-off td { color: #b00020; }
+    .tg-total { margin-top: auto; display: flex; justify-content: space-between; align-items: baseline; border-top: .6mm solid #111; padding-top: 3mm; } .tg-total span { font-size: 11pt; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; } .tg-total strong { font-size: 30pt; font-weight: 800; }
+    @media screen { body { background: #ddd; } .tg { background: #fff; margin: 6mm auto; box-shadow: 0 0 0 1px #bbb; } }`;
+  return { body: tags.map(t => tagHtml(t, co)).join(''), css };
+}
 const pref = (k, d) => { try { const v = localStorage.getItem('pos.card.' + k); return v == null ? d : v; } catch (e) { return d; } };
 const keep = (k, v) => { try { localStorage.setItem('pos.card.' + k, String(v)); } catch (e) { /* only a convenience */ } };
 const short = (t, n) => { const s = String(t || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s; };
@@ -72,16 +109,32 @@ export function printPriceCards(d, items, what, eid) {
   const list = items.filter(p => !p.archived);
   if (!list.length) return toast('No products: search for them or tick them first.', 'warn');
   if (list.length > 300) return toast(list.length + ' products: narrow the search or tick the ones you want (300 at most).', 'warn');
-  openModal('Price cards', `<p>${what}: <strong>${list.length} card${list.length === 1 ? '' : 's'}</strong>.</p>
+  const fabs = (d.fabrics || []).filter(f => f.entityId === eid && !f.archived);
+  const m = openModal('Price cards', `<p>${what}: <strong>${list.length} card${list.length === 1 ? '' : 's'}</strong>.</p>
     ${field('Card size', 'pc-size', { type: 'select', value: pref('size', 'a6'), options: SIZES.map(x => ({ value: x.key, label: x.label })) })}
-    <label class="chk"><input type="checkbox" id="pc-desc"${pref('desc', '1') === '1' ? ' checked' : ''}> The description</label>
-    <label class="chk"><input type="checkbox" id="pc-bar"${pref('bar', '1') === '1' ? ' checked' : ''}> The barcode</label>
+    <div id="pc-cardopts"><label class="chk"><input type="checkbox" id="pc-desc"${pref('desc', '1') === '1' ? ' checked' : ''}> The description</label>
+    <label class="chk"><input type="checkbox" id="pc-bar"${pref('bar', '1') === '1' ? ' checked' : ''}> The barcode</label></div>
+    <div id="pc-tagopts" hidden>${pickerHtml('pc-fab', fabs, '', '', 0)}
+      <div class="fld-row">${field('Discount % (optional)', 'pc-disc', { inputmode: 'decimal', placeholder: 'e.g. 10' })}${field('Discount line reads', 'pc-disclabel', { value: pref('disclabel', 'Discount') })}</div>
+      <p class="muted">One tag a page, 103 × 128 mm: the name, the dimensions (Products → Edit), the fabric (metres × the price per metre), the frame, the discount and the total. A design sold by size gets a tag for each size. In the print window: paper 103 × 128 mm (or "Fit to page" on A4), margins None.</p></div>
     <p class="muted">The price includes VAT. A design sold by size shows each size's frame price and fabric; one with website options lists them with their prices. In the print window: A4, margins None, scale 100. Cut along the dashed lines.</p>`, {
     okLabel: 'Print', onOk: (w) => {
+      if (val(w, 'pc-size') === 'tag') {
+        keep('size', 'tag'); keep('disclabel', val(w, 'pc-disclabel') || 'Discount');
+        const picked = pickedFabric(w, 'pc-fab'), fab = picked.fabricId ? fabs.find(f => f.id === picked.fabricId) : null;
+        const pct = Number(String(val(w, 'pc-disc')).replace(',', '.')) || 0;
+        if (pct < 0 || pct >= 100) { toast('A discount from 0 to 99 %.', 'warn'); return false; }
+        const tags = list.flatMap(p => tagsOf(d, p, fab, pct > 0 ? { pct, label: (val(w, 'pc-disclabel') || 'Discount') + ' ' + pct + '%' } : null));
+        const page = tagsPage(tags, ent.tradingName || ent.legalName || '');
+        openPrint('Price tags', page.body, page.css);
+        return true;
+      }
       const size = val(w, 'pc-size'), o = { desc: w.querySelector('#pc-desc').checked, bar: w.querySelector('#pc-bar').checked };
       keep('size', size); keep('desc', o.desc ? 1 : 0); keep('bar', o.bar ? 1 : 0);
       const page = cardsPage(list.map(p => cardOf(d, p, ent)), size, o);
       openPrint('Price cards', page.body, page.css);
       return true;
     } });
+  const w = m.wrap, show = () => { const tag = val(w, 'pc-size') === 'tag'; w.querySelector('#pc-tagopts').hidden = !tag; w.querySelector('#pc-cardopts').hidden = tag; };
+  wirePicker(w, 'pc-fab', fabs); w.querySelector('#pc-size').addEventListener('change', show); show();
 }
