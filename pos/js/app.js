@@ -26,6 +26,7 @@ import * as overview from './overview.js';
 import { openCostImport } from './costimport.js';
 import * as fabricsTab from './fabrics.js';
 import { openSizeGrid } from './framesizes.js';
+import { printPriceCards } from './pricecards.js';
 import * as quotesTab from './quotes.js';
 import * as takeon from './takeon.js';
 import * as demo from './demo.js';
@@ -215,6 +216,7 @@ async function loadStanding() {
 function paintStanding() {
   const bar = $('billing-bar'); if (!bar) return;
   const s = standing;
+  if (s && s.test && auth.session.user) { bar.className = 'billing-bar test'; bar.innerHTML = '<strong>TEST BUSINESS</strong> · practise freely: nothing here touches the live shop, the factory, the website or any customer.'; bar.hidden = false; return; }
   if (!s || s.status === 'free' || !auth.session.user) { bar.hidden = true; return; }
   const price = 'R ' + s.plan.amount + ' a month';
   const pay = s.owner ? `<button class="btn sm" data-bill="checkout">Subscribe · ${esc(price)}</button>` : '<span>The owner subscribes.</span>';
@@ -359,8 +361,8 @@ function adminSubs() {
     { key: 'takeon', label: 'Take-on', show: false }   // the owner: the old system's customers, balances and stock
   ].filter(x => x.show || owner);
 }
-const adminData = () => ({ entities, stores, registers, users, devices, settings, editId, settingsEntity, catalogue, demoOk: !entities.length });
-const prData = () => ({ entities, stores, settings, products: catalogue, variants, suppliers, prEntity, prFilter });
+const adminData = () => ({ entities, stores, registers, users, devices, settings, editId, settingsEntity, catalogue, demoOk: !entities.length, isTest: !!(standing && standing.test) });
+const prData = () => ({ entities, stores, settings, products: catalogue, variants, suppliers, fabrics, prEntity, prFilter });
 // the company whose products are on screen
 const prEntityId = () => { const t = document.querySelector('.pr-tbl'); if (t) return t.dataset.entity; const sel = document.getElementById('pr-entity'); if (sel) return sel.value; const mine = entities.filter(e => auth.inEntity(e.id)); return prEntity && mine.some(e => e.id === prEntity) ? prEntity : (mine[0] || {}).id || ''; };
 // A redraw replaces the whole screen, so the box being typed in and the place scrolled to are put back after it:
@@ -634,6 +636,7 @@ async function onAction(e) {
   if (b.dataset.act === 'sa-all') { salesTab.view.day = ''; return paint(); }
   switch (b.dataset.act) {
     case 'demo-build': return demo.build();
+    case 'test-space': return admin.testSpace();
     case 'entity-edit': editId = id; paint(); return;
     case 'entity-cancel': editId = ''; paint(); return;
     case 'entity-save': if (await admin.entitySave(w, adminData())) { editId = ''; paint(); } return;
@@ -651,6 +654,7 @@ async function onAction(e) {
     case 'pr-reorder': return products.setReorderAll(prData(), prEntityId());
     case 'pr-supplier': return products.setSupplierMany(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl));
     case 'pr-sizes': { const bi = products.bulkItems(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl)); return openSizeGrid(bi.items, bi.what, prEntityId()); }
+    case 'pr-cards': { const bi = products.bulkItems(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl)); return printPriceCards(prData(), bi.items, bi.what, prEntityId()); }
     case 'pr-vat': return products.setVatMany(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl));
     case 'pr-archive': return products.archiveMany(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl));
     case 'pr-labels': return products.printLabels(prData(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl), prEntityId());

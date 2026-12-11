@@ -21,7 +21,7 @@ import {
   getDoc, patchDoc, createDoc, query, commit, serverStamp,
   loginOf, loadUser, requireMember, inEntity, inStore, atLeast, mayManage,
   pinValid, newSalt, hashPin, pinMatches, PIN_ITERATIONS, sha256, customToken, overrideToken,
-  createAuthUser, sendPasswordReset, audit, loadDevice, bodyOf, patchGroupDoc, withGroup, groupId, setMember, getTop, memberGroupOf, DEFAULT_GROUP
+  createAuthUser, sendPasswordReset, audit, loadDevice, bodyOf, patchGroupDoc, withGroup, groupId, setMember, getTop, memberGroupOf, DEFAULT_GROUP, createTop, inGroup
 } from './lib/pos.mjs';
 
 const MAX_FAILED = 5, LOCK_MINUTES = 15;
@@ -138,6 +138,46 @@ const actions = {
     await setMember(uid, groupId());
     await audit({ entityId: entityIds[0] || '*', action: 'user.create', actorUid: me.uid, actorName: me.user.name, docType: 'user', docId: uid, details: { name, role, entityIds, storeIds, email: !!email, pin: !!pin } });
     return { ok: true, uid, existed, mailed, text: email ? (mailed ? name + ' has been emailed a link to set a password.' : name + ' is added, but the email did not go: use "Forgot password" on the sign-in page.') : name + ' is added' + (pin ? ' with a PIN.' : '. Set a PIN so they can sign in at a till.') };
+  },
+
+  // the owner's test business: a space of its own (pos/{gid}), never the live one, with its own login (an email the
+  // owner gives, e.g. name+test@gmail.com) that signs in as its owner. It never expires and is marked TEST on every
+  // screen. Nothing in it reaches the live shop, the factory, Shopify or a customer (it has none of their links or keys).
+  //   { peek: true } → what there is;  { email } → made (or the set-password email sent again)
+  async testSpace(event, b) {
+    const me = await requireMember(event);
+    if (me.user.role !== 'owner') throw new Reject(403, 'Only the owner makes the test login.');
+    const here = groupId(), mine = here === DEFAULT_GROUP ? null : await getTop('posGroups/' + here);
+    if (mine && mine.test) throw new Reject(409, 'This is the test business already: make the test login from the live one.');
+    const root = await getTop('pos/' + here) || {};
+    const had = root.testSpace && root.testSpace.groupId ? root.testSpace : null;
+    if (b.peek) return { ok: true, testSpace: had ? { email: had.email, at: had.at } : null };
+    const email = clean(b.email, 120).toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Reject(400, 'The email for the test login, e.g. yourname+test@gmail.com.');
+    const continueUrl = b.continueUrl ? clean(b.continueUrl, 300) : '';
+    if (had && had.email === email) {
+      try { await sendPasswordReset(email, continueUrl); } catch (e) { console.error(e); throw new Reject(502, 'The email did not go just now: try again in a minute.'); }
+      return { ok: true, again: true, text: 'The set-your-password email went again to ' + email + '. It can take a minute, and may land in spam.' };
+    }
+    if (had) throw new Reject(409, 'There is a test login already (' + had.email + '): use that one. Send its email again by typing that address.');
+    if (email === String(me.email || '').toLowerCase()) throw new Reject(400, 'Use another email than your own login, e.g. yourname+test@gmail.com (it arrives in the same inbox).');
+    const { uid, existed } = await createAuthUser({ email, displayName: 'Test owner' });
+    if (!uid) throw new Reject(500, 'The login could not be made.');
+    if (existed && await memberGroupOf(uid)) throw new Reject(409, 'That email already signs in to a business here. Use another, e.g. yourname+test2@gmail.com.');
+    const gid = 'g' + randomId().replace(/[^A-Za-z0-9]/g, '').slice(0, 15);
+    const name = String((mine && mine.name) || root.name || 'My business').slice(0, 60) + ' · TEST';
+    const now = nowIso();
+    if (!await createTop('posGroups/' + gid, { name, ownerUid: uid, ownerEmail: email, ownerName: 'Test owner', status: 'free', test: true, testOf: here, createdAt: now })) throw new Reject(409, 'Try again.');
+    await setMember(uid, gid);
+    await inGroup(gid, async () => {
+      await patchGroupDoc({ name, test: true, testOf: here, createdAt: now, createdBy: uid });
+      await createDoc('users', uid, { email, name: 'Test owner', role: 'owner', active: true, entityIds: [], storeIds: [], defaultStoreId: '', pinSet: false, ...serverStamp('*', '', uid, 'web') });
+      await audit({ entityId: '*', action: 'group.testSpace', actorUid: me.uid, actorName: me.user.name, details: { testOf: here } });
+    });
+    await patchGroupDoc({ testSpace: { groupId: gid, email, uid, at: now } });
+    await audit({ entityId: '*', action: 'group.testSpace', actorUid: me.uid, actorName: me.user.name, details: { email } });
+    let mailed = true; try { await sendPasswordReset(email, continueUrl); } catch (e) { console.error(e); mailed = false; }
+    return { ok: true, made: true, text: mailed ? 'Test login made. ' + email + ' has been emailed a link to set its password.' : 'Test login made, but the email did not go: use "Forgot password" on the sign-in page with ' + email + '.' };
   },
 
   // the set-your-password email again, for someone on the staff list who signs in with an email: a new person who

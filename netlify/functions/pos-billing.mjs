@@ -35,7 +35,7 @@ async function whoIs(event) {
 const standing = (w) => {
   const a = accessOfGroup(w.group);
   const daysLeft = a.until ? Math.max(0, Math.ceil((Date.parse(a.until) - Date.now()) / 86400000)) : null;
-  return { ok: true, groupId: w.groupId, name: w.group ? w.group.name : '', status: w.group ? w.group.status : 'free', access: a.state, why: a.why, until: a.until || '', daysLeft, plan: posPlan(), configured: payfast.configured(), owner: w.user.role === 'owner', canCancel: !!(w.group && w.group.payfastToken && w.group.status === 'active') };
+  return { ok: true, groupId: w.groupId, name: w.group ? w.group.name : '', status: w.group ? w.group.status : 'free', test: !!(w.group && w.group.test), access: a.state, why: a.why, until: a.until || '', daysLeft, plan: posPlan(), configured: payfast.configured(), owner: w.user.role === 'owner', canCancel: !!(w.group && w.group.payfastToken && w.group.status === 'active') };
 };
 
 export const handler = async (event) => {

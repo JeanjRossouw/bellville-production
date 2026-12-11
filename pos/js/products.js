@@ -63,6 +63,7 @@ export function productsHtml(d) {
         ${mine.length > 1 ? `<select id="pr-entity" class="in-sm">${mine.map(e => `<option value="${esc(e.id)}"${e.id === eid ? ' selected' : ''}>${esc(e.tradingName || e.legalName)}</option>`).join('')}</select>` : ''}
         ${edits ? `<label class="btn ghost" title="Shopify's product CSV">Import CSV<input type="file" id="pr-file" accept=".csv,text/csv" hidden></label><button class="btn ghost" data-act="pr-export">Export CSV</button><button class="btn ghost" data-act="pr-costs" title="Costs, and prices if you want, from a spreadsheet">Import costs &amp; prices</button><button class="btn ghost" data-act="pr-sizes" title="Headboards and other designs sold by size: the frame price and fabric metres of each size, for the ticked products or those shown">Sizes &amp; frame prices</button><button class="btn ghost" data-act="pr-reorder" title="The reorder level on every stock item at once">Set reorder level</button><button class="btn ghost" data-act="pr-supplier" title="The supplier on the ticked products, or on all those shown">Set supplier</button><button class="btn ghost" data-act="pr-vat" title="The VAT class on the ticked products, or on all those shown">Set VAT</button><button class="btn ghost" data-act="pr-archive" title="Archive the ticked products, or all those shown (or bring archived ones back)">Archive</button>` : ''}
         <button class="btn ghost" data-act="pr-labels" title="Barcode labels for the ticked products">Labels</button>
+        <button class="btn ghost" data-act="pr-cards" title="Price cards for the shop floor: the ticked products, or all those the filters show">Price cards</button>
         ${edits ? '<button class="btn primary" data-act="pr-new">＋ New product</button>' : ''}
       </div></div>
     <div class="toolbar">
@@ -117,6 +118,7 @@ export function openProductForm(d, productId, entityId, o = {}) {
     ${field('Supplier', 'pf-supplier', { type: 'select', value: x.supplierId || '', options: [{ value: '', label: 'None' }, ...supsOf(d, eid).map(sp => ({ value: sp.id, label: sp.name }))] })}
     ${row(field('Reorder when stock falls to', 'pf-reorder', { value: x.reorderLevel == null ? '' : x.reorderLevel, type: 'number', min: 0 }), field('Reorder quantity', 'pf-reorderqty', { value: x.reorderQty == null ? '' : x.reorderQty, type: 'number', min: 0 }))}
     ${field('Pictures (web addresses, one per line)', 'pf-images', { type: 'textarea', value: (x.images || []).join('\n'), rows: 2 })}
+    ${field('Dimensions (on the price tag)', 'pf-dims', { value: x.dimensions || '', placeholder: 'e.g. W 2.4 m × D 0.95 m × H 0.85 m' })}
     ${field('Description', 'pf-desc', { type: 'textarea', value: x.description, rows: 2 })}
     ${stores.length ? `<div class="fld"><span>Price per store (blank = the price above)</span><div class="sp-grid">${stores.map(s => `<label>${esc(s.name)}<input data-sp="${esc(s.id)}" value="${x.storePrices && x.storePrices[s.id] != null ? randsOf(x.storePrices[s.id]) : ''}" inputmode="decimal" placeholder="${randsOf(x.priceCents)}"></label>`).join('')}</div></div>` : ''}
     <div class="fld"><span>Variants: up to three options (e.g. Colour: Grey, Navy · Size: 2 seater, 3 seater)</span>
@@ -202,7 +204,7 @@ async function saveProduct(w, d, p, existing, onSaved) {
     costCents: centsOf(val(w, 'pf-cost')), priceCents: centsOf(val(w, 'pf-price')),
     supplierId: val(w, 'pf-supplier') || '',
     reorderLevel: val(w, 'pf-reorder') === '' ? null : Number(val(w, 'pf-reorder')), reorderQty: val(w, 'pf-reorderqty') === '' ? null : Number(val(w, 'pf-reorderqty')),
-    images: val(w, 'pf-images').split(/\n+/).map(s => s.trim()).filter(s => /^https?:\/\//.test(s)), description: val(w, 'pf-desc'),
+    images: val(w, 'pf-images').split(/\n+/).map(s => s.trim()).filter(s => /^https?:\/\//.test(s)), description: val(w, 'pf-desc'), dimensions: val(w, 'pf-dims'),
     storePrices: Object.fromEntries([...w.querySelectorAll('[data-sp]')].filter(i => i.value.trim() !== '').map(i => [i.dataset.sp, centsOf(i.value)])),
     options: readOptions(w), bundle: [], archived: p ? !!w.querySelector('#pf-archived').checked : false,
     fabricMetres: ['mto', 'stock'].includes(val(w, 'pf-type')) ? metresOf(val(w, 'pf-fabricm')) : null,

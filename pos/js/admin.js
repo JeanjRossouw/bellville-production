@@ -4,7 +4,7 @@
 // appends an audit row saying what changed.
 import { setOne, patchOne, newId, nowIso } from './db.js';
 import * as auth from './auth.js';
-import { esc, toast, field, row, val, checks, empty } from './ui.js';
+import { esc, toast, field, row, val, checks, empty, openModal } from './ui.js';
 import { pricingSettings } from './pricing-terms.js';
 import { ORDER_TERMS } from './special-terms.js';
 
@@ -70,8 +70,9 @@ export function companiesHtml(d) {
     ${editing ? check('Active', 'en-active', e.active !== false) : ''}
     <div class="card-actions"><button class="btn primary" data-act="entity-save">${editing ? 'Save' : 'Add company'}</button>${editing ? '<button class="btn ghost" data-act="entity-cancel">Cancel</button>' : ''}</div>
   </div>`;
+  const testCard = isOwner && !d.isTest && d.entities.length ? `<div class="card test-card"><h2>Test login</h2><p class="muted">A separate practice business with its own login, to try anything (sales, orders, returns, settings) without touching the live shop. It can be filled with a demo business. Nothing in it reaches the factory, the website or a customer.</p><div class="btn-row"><button class="btn" data-act="test-space">Test login…</button></div></div>` : '';
   return `<div class="page-head"><h1>Companies</h1><p class="sub">Each legal entity: its own VAT status, numbering and invoices</p></div>
-    ${form}
+    ${form}${testCard}
     ${d.entities.length ? `<div class="grid cards">${d.entities.map(x => `<div class="card${x.active === false ? ' off' : ''}">
       <h2>${esc(x.tradingName || x.legalName)} <span class="chip">${esc(x.id)}</span>${x.active === false ? ' <span class="chip">inactive</span>' : ''}</h2>
       <p>${esc(x.legalName)}${x.regNo ? ' · ' + esc(x.regNo) : ''}<br><span class="muted">${x.vatRegistered ? 'VAT registered · ' + esc(x.vatNo) : 'Not VAT registered'}</span></p>
@@ -340,3 +341,18 @@ export function rateAdd(w) {
   tb.insertAdjacentHTML('beforeend', `<tr><td><input class="in-sm" data-rate="${i}" value="15" inputmode="decimal"></td><td><input class="in-sm" type="date" data-from="${i}" value="${nowIso().slice(0, 10)}"></td><td class="r"><button class="icon-btn" data-act="rate-del" data-i="${i}" title="Remove">✕</button></td></tr>`);
 }
 export function rateDel(w, i) { const tr = w.querySelectorAll('#se-rates tbody tr')[Number(i)]; if (tr) tr.remove(); }
+
+// the owner's test business and its login (pos-auth testSpace): an email that is not their own, e.g. name+test@gmail.com
+export async function testSpace() {
+  let had = null;
+  try { had = (await auth.api('testSpace', { peek: true })).testSpace; } catch (e) { return toast(e.message, 'warn'); }
+  const mine = (auth.session.user && auth.session.user.email) || '';
+  const guess = had ? had.email : mine.includes('@') ? mine.replace('@', '+test@') : '';
+  openModal('Test login', `<p>${had ? `The test login is <strong>${esc(had.email)}</strong>. Send it the set-your-password email again below if need be.` : 'A practice business of its own with a login that signs in as its owner. Use an email other than your own login: with Gmail, <strong>yourname+test@gmail.com</strong> arrives in your own inbox.'}</p>
+    ${field('Email for the test login', 'ts-email', { value: guess, type: 'email' })}
+    <p class="muted">Sign in with it on this page (sign out first, or use another browser). In the test business, Admin → Companies offers <strong>Build the demo business</strong>: months of made-up trading to try everything on. It never expires and says TEST at the top of every screen.</p>`, {
+    okLabel: had ? 'Send the email again' : 'Make the test login', onOk: async (w) => {
+      const email = val(w, 'ts-email');
+      try { const r = await auth.api('testSpace', { email, continueUrl: location.origin + '/pos/' }); toast(r.text); return true; } catch (e) { toast(e.message, 'warn'); return false; }
+    } });
+}
