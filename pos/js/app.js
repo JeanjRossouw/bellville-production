@@ -26,6 +26,7 @@ import * as overview from './overview.js';
 import { openCostImport } from './costimport.js';
 import * as fabricsTab from './fabrics.js';
 import { openSizeGrid } from './framesizes.js';
+import { printPriceCards } from './pricecards.js';
 import * as quotesTab from './quotes.js';
 import * as takeon from './takeon.js';
 import * as demo from './demo.js';
@@ -653,6 +654,7 @@ async function onAction(e) {
     case 'pr-reorder': return products.setReorderAll(prData(), prEntityId());
     case 'pr-supplier': return products.setSupplierMany(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl));
     case 'pr-sizes': { const bi = products.bulkItems(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl)); return openSizeGrid(bi.items, bi.what, prEntityId()); }
+    case 'pr-cards': { const bi = products.bulkItems(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl)); return printPriceCards(prData(), bi.items, bi.what, prEntityId()); }
     case 'pr-vat': return products.setVatMany(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl));
     case 'pr-archive': return products.archiveMany(prData(), prEntityId(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl));
     case 'pr-labels': return products.printLabels(prData(), [...w.querySelectorAll('[data-lbl]:checked')].map(c => c.dataset.lbl), prEntityId());

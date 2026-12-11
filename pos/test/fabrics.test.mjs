@@ -193,7 +193,22 @@ await p.fill('[data-g="p_hb"] [data-g-frame="King"]', '2200');
 await p.click('#modal-ok'); R.gridOk = await toast();
 const hb = await one('products/p_hb');
 check('saved on the design: Single, Queen and King with frame price and metres', /Sizes saved on 1 design/.test(R.gridOk) && JSON.stringify(hb.frameSizes) === JSON.stringify([{ size: 'Single', framePriceCents: 120000, fabricMetres: 1.5 }, { size: 'Queen', framePriceCents: 180000, fabricMetres: 2.5 }, { size: 'King', framePriceCents: 220000, fabricMetres: 3 }]), [R.gridOk, hb.frameSizes]);
-await p.fill('#pr-q', ''); await nav('sell'); await p.waitForTimeout(600);
+// ---- price cards for the shop floor: the products the filters show, four to a page
+await p.fill('#pr-q', ''); await p.waitForTimeout(500);
+await p.click('[data-act=pr-cards]'); await p.waitForSelector('#modal #pc-size');
+await p.selectOption('#pc-size', 'a6');
+const [cardsWin] = await Promise.all([p.context().waitForEvent('page'), p.click('#modal-ok')]);
+await cardsWin.waitForLoadState(); await cardsWin.waitForTimeout(400);
+R.cards = (await cardsWin.locator('body').innerText()).replace(/\s+/g, ' ');
+const nCards = await cardsWin.locator('.pc').count(), nPages = await cardsWin.locator('.pc-page').count();
+check('a card per product shown, four to a page', nCards === 5 && nPages === Math.ceil(nCards / 4), [nCards, nPages]);
+check('the headboard card: frame from the lowest size, each size with its frame price and metres', /Ava Headboard Frame from R 1,200 Single R 1,200 \+ 1\.5 m fabric Queen R 1,800 \+ 2\.5 m fabric King R 2,200 \+ 3 m fabric/.test(R.cards) && /Made to order/i.test(R.cards), R.cards.slice(0, 900));
+check('a couch with a frame price: its price and the frame option', /Kendra Daybed R 23,999 Or the frame in a fabric of your choice: R 15,000 \+ 10 m fabric/.test(R.cards), R.cards);
+check('options listed with their prices, from the lowest', /Modular Couch From R 7,000 2 Seater R 7,000 3 Seater R 9,000/.test(R.cards), R.cards);
+check('prices include VAT, said once a card', (R.cards.match(/Prices include VAT/g) || []).length === nCards);
+if (process.env.SHOTS) { await cardsWin.setViewportSize({ width: 900, height: 1250 }); await cardsWin.screenshot({ path: process.env.SHOTS + '/cards.png' }); }
+await cardsWin.close();
+await nav('sell'); await p.waitForTimeout(600);
 await p.click('.pos-tile:has-text("Ava Headboard")'); await p.waitForSelector('[data-size]');
 R.sizes = await txt('#modal'); check('the till offers the sizes with frame and metres, not the website options', /Single frame R 1,200\.00 · 1\.5 m fabric/.test(R.sizes) && /Queen frame R 1,800\.00 · 2\.5 m fabric/.test(R.sizes) && /King frame R 2,200\.00 · 3 m fabric/.test(R.sizes) && !/Velvet Grey/.test(R.sizes) && /As on the website \(2 options\)/i.test(R.sizes), R.sizes);
 await p.click('[data-size]:has-text("Queen")'); await p.waitForSelector('#fb-size');
