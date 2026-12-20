@@ -14,6 +14,7 @@ import * as sync from './sync.js';
 import { vatIn } from './money.js';
 import { saveCustomer } from './customers.js';
 import { loyaltySettings } from './loyalty-terms.js';
+import { bankReceived } from './tender.js';
 
 const METHODS = [
   { key: 'cash', label: 'Cash', ico: 'cash' }, { key: 'card', label: 'Card', ico: 'card' }, { key: 'eft', label: 'EFT', ico: 'file' }, { key: 'qr', label: 'QR', ico: 'grid' },
@@ -66,7 +67,7 @@ export function openPay(o) {
       <div class="pay-change-live" id="py-change"></div>
       <button class="btn primary" data-add="cash">Add cash</button></div>`;
     if (k === 'card') return amountField() + '<button class="btn primary" data-add="card">Add card payment</button>';
-    if (k === 'eft') return amountField() + row(field('Reference', 'py-ref', { placeholder: 'as on the statement' }), field('Status', 'py-status', { type: 'select', value: 'paid', options: [{ value: 'paid', label: 'Paid: seen in the bank' }, { value: 'awaiting', label: 'Awaiting: not yet in the bank' }] })) + '<button class="btn primary" data-add="eft">Add EFT</button>';
+    if (k === 'eft') return amountField() + row(field('Reference', 'py-ref', { placeholder: 'as on the statement' }), bankReceived(data.settings) ? '' : field('Status', 'py-status', { type: 'select', value: 'paid', options: [{ value: 'paid', label: 'Paid: seen in the bank' }, { value: 'awaiting', label: 'Awaiting: not yet in the bank' }] })) + '<button class="btn primary" data-add="eft">Add EFT</button>';
     if (k === 'qr') return amountField() + field('Reference', 'py-ref', { placeholder: 'SnapScan / Zapper reference' }) + '<button class="btn primary" data-add="qr">Add QR payment</button>';
     if (k === 'voucher') return field('Voucher code', 'py-code', { placeholder: 'GV…', autocomplete: 'off' }) + '<div class="muted" id="py-vinfo"></div>' + amountField('Amount to use (R)') + '<button class="btn primary" data-add="voucher">Use voucher</button>';
     if (k === 'storeCredit') return `<div class="muted">${esc(customer.name)} has ${esc(money(customer.storeCreditCents))} store credit.</div>` + field('Amount to use (R)', 'py-amount', { value: randsOf(Math.min(d, customer.storeCreditCents)), inputmode: 'decimal' }) + '<button class="btn primary" data-add="storeCredit">Use store credit</button>';
@@ -90,7 +91,7 @@ export function openPay(o) {
     const amount = Math.min(d, centsOf(val(wrap, 'py-amount')));
     if (!(amount > 0)) return toast('How much?', 'warn');
     if (k === 'card') tenders.push({ method: 'card', amountCents: amount, label: 'Card' });
-    if (k === 'eft') { const status = val(wrap, 'py-status'); tenders.push({ method: 'eft', amountCents: amount, ref: val(wrap, 'py-ref'), status, label: 'EFT' + (status === 'awaiting' ? ' (awaiting)' : '') }); }
+    if (k === 'eft') { const status = bankReceived(data.settings) ? 'paid' : val(wrap, 'py-status'); tenders.push({ method: 'eft', amountCents: amount, ref: val(wrap, 'py-ref'), status, label: 'EFT' + (status === 'awaiting' ? ' (awaiting)' : '') }); }
     if (k === 'qr') tenders.push({ method: 'qr', amountCents: amount, ref: val(wrap, 'py-ref'), label: 'QR' });
     if (k === 'storeCredit') { if (amount > customer.storeCreditCents) return toast('Not that much credit.', 'warn'); tenders.push({ method: 'storeCredit', amountCents: amount, label: 'Store credit' }); }
     if (k === 'account') tenders.push({ method: 'account', amountCents: amount, label: 'On account' });

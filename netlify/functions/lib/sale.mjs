@@ -139,7 +139,9 @@ async function quotedLine(ctx, l, p, v, cache) {
 // money taken now, on an order or an account, so that none can go missing: cash only at an open register (it is
 // counted in that drawer's cash-up); a card payment with the approval code and the last 4 from the slip; EFT and
 // QR recorded as awaiting the bank until a manager confirms them against the statement. Only confirmed money
-// (t.confirmed) counts; t.awaiting waits.
+// (t.confirmed) counts; t.awaiting waits. A company that records an EFT only once it is in the bank
+// (settings.payments.bankReceived) has nothing to wait for: its EFTs and QR payments count as paid at once.
+export const bankReceived = (settings) => !!((settings || {}).payments || {}).bankReceived;
 export const NOW_METHODS = ['cash', 'card', 'eft', 'qr', 'storeCredit'];
 export function moneyNow(ctx, tenders, total, customer, what = 'an order') {
   const t = prepareTenders(ctx, tenders, { total, customer, partial: true });
@@ -148,7 +150,7 @@ export function moneyNow(ctx, tenders, total, customer, what = 'an order') {
   if (bad) throw new Reject(400, `Pay ${what === 'an order' ? 'a special order' : what} with cash, card, EFT, QR or store credit.`);
   for (const p of t.pays) {
     if (p.method === 'cash' && !ctx.shiftId) throw new Reject(400, `Cash on ${what} is taken at an open register, so it is counted in the cash-up. The office takes card or EFT.`);
-    if (p.method === 'eft' || p.method === 'qr') { if (!p.ref) throw new Reject(400, `The ${p.method === 'eft' ? 'EFT' : 'QR'} reference, as it will show on the bank statement.`); p.status = 'awaiting'; }
+    if (p.method === 'eft' || p.method === 'qr') { if (!p.ref) throw new Reject(400, `The ${p.method === 'eft' ? 'EFT' : 'QR'} reference, as it will show on the bank statement.`); p.status = bankReceived(ctx.settings) ? 'paid' : 'awaiting'; }
   }
   t.confirmed = t.pays.filter(p => p.status !== 'awaiting').reduce((n, p) => n + p.amountCents, 0);
   t.awaiting = t.paid - t.confirmed;
@@ -344,7 +346,7 @@ export function prepareTenders(ctx, inTenders, { total, customer, prepaid, parti
     const pay = { method, amountCents: amount, ref: clean(t.ref, 60), status: 'paid' };
     if (method === 'cash') { cashCount++; pay.tenderedCents = int(t.tenderedCents) || amount; if (pay.tenderedCents < amount) throw new Reject(400, 'Cash given is less than the cash part.'); cashTendered += pay.tenderedCents; }
     if (method === 'card') { pay.cardLast4 = clean(t.cardLast4, 4).replace(/\D/g, ''); pay.approvalCode = clean(t.approvalCode, 20); }
-    if (method === 'eft') pay.status = t.status === 'awaiting' ? 'awaiting' : 'paid';
+    if (method === 'eft') pay.status = t.status === 'awaiting' && !bankReceived(ctx.settings) ? 'awaiting' : 'paid';
     if (method === 'storeCredit') { if (!customer) throw new Reject(400, 'Store credit needs the customer on the sale.'); creditUsed += amount; }
     if (method === 'account') { if (!customer || !customer.accountEnabled) throw new Reject(400, 'This customer has no account.'); accountUsed += amount; }
     if (method === 'points') { if (!ls.enabled) throw new Reject(400, 'Loyalty points are not switched on.'); if (!customer) throw new Reject(400, 'Points need the customer on the sale.'); pointsCents += amount; pay.points = pointsFor(ls, amount); pointsUsed += pay.points; }

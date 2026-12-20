@@ -111,7 +111,7 @@ function accountPay(id) {
     wrap.querySelector('#ap-given').closest('.fld').hidden = m !== 'cash'; wrap.querySelector('#ap-ref').closest('.fld').hidden = m === 'cash' || m === 'card' || m === 'storeCredit'; wrap.querySelector('#ap-last4').closest('.fld').hidden = true;
     wrap.querySelector('#ap-ref').closest('.fld').querySelector('span').textContent = 'Reference (as on the bank statement)';
     wrap.querySelector('#ap-ref').placeholder = m === 'card' ? 'e.g. 123456' : m === 'eft' ? 'the EFT reference' : 'the QR reference';
-    wrap.querySelector('#ap-paynote').textContent = proofNote(m, cashOk).replace('the order counts it paid', 'the account counts it paid');
+    wrap.querySelector('#ap-paynote').textContent = proofNote(m, cashOk, d().settings).replace('the order counts it paid', 'the account counts it paid');
     const amt = centsOf(val(wrap, 'ap-amount')), given = centsOf(val(wrap, 'ap-given'));
     wrap.querySelector('#ap-change').textContent = m === 'cash' && given > amt ? 'Change ' + money(given - amt) : '';
   };

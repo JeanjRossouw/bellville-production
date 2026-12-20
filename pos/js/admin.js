@@ -235,6 +235,10 @@ export function settingsHtml(d) {
         <div class="grid two">${field('Instalments', 'se-lb-freq', { type: 'select', value: s.layby.frequency || 'monthly', options: [{ value: 'weekly', label: 'Weekly' }, { value: 'fortnightly', label: 'Every two weeks' }, { value: 'monthly', label: 'Monthly' }] })}${field('Remind days before an instalment', 'se-lb-rem', { value: s.layby.reminderDays == null ? 3 : s.layby.reminderDays, type: 'number', min: 0 })}</div>
         <p class="muted">Section 62 of the Consumer Protection Act: the penalty is at most 1% of the full price, is disclosed on the agreement before the customer signs, and is never charged on death or hospitalisation.</p>
       </div>
+      <div class="card"><h2>EFT and QR payments</h2>
+        ${field('When an EFT or QR payment is recorded', 'se-pay-bank', { type: 'select', value: (s.payments || {}).bankReceived ? 'received' : 'confirm', options: [{ value: 'confirm', label: 'It waits: a manager confirms it against the bank statement, and it counts from then' }, { value: 'received', label: 'It counts as paid at once: we record it only when the money is in the bank' }] })}
+        <p class="muted">Applies to sales, sales orders and account payments from now on. Payments already awaiting the bank still need confirming.</p>
+      </div>
       <div class="card"><h2>Stock</h2>
         ${field('Selling below zero', 'se-stock-neg', { type: 'select', value: (s.stock || {}).allowNegative ? 'allow' : 'block', options: [{ value: 'block', label: 'Blocked: a manager’s PIN lets a sale through, and it is audited' }, { value: 'allow', label: 'Allowed, with a warning on the till (the count is then wrong)' }] })}
         <p class="muted">A sale rung up offline is always written (the goods have left) and flagged for the stock count. Made-to-order items are never counted.</p>
@@ -310,6 +314,7 @@ export function settingsRead(w) {
     specialOrder: { leadDays: num('se-so-lead', 1, 365, 42), terms: val(w, 'se-so-terms').slice(0, 2000) },
     delivery: { defaultFeeCents: centsOf(val(w, 'se-dl-fee')), perSlot: num('se-dl-per', 1, 100, 4), leadDays: num('se-dl-lead', 0, 30, 1), days: [...w.querySelectorAll('[data-dlday]')].filter(x => x.checked).map(x => Number(x.dataset.dlday)), slots: val(w, 'se-dl-slots').split(',').map(x => x.trim()).filter(Boolean).slice(0, 8) },
     stock: { allowNegative: val(w, 'se-stock-neg') === 'allow' },
+    payments: { bankReceived: val(w, 'se-pay-bank') === 'received' },
     buying: { updateCostsOnReceive: !!w.querySelector('#se-buy-cost').checked },
     approvals: { supervisorNoPin: !!(w.querySelector('#se-sup-nopin') || {}).checked },
     xero: { autoDaily: !!w.querySelector('#se-xero-auto').checked, accounts: Object.fromEntries(['sales', 'vat', 'cash', 'card', 'eft', 'qr', 'account', 'storeCredit', 'voucher', 'layby', 'specialOrder', 'points', 'exchange', 'rounding', 'penalty'].map(k => [k, val(w, 'se-xa-' + k)])) },

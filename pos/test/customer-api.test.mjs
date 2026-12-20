@@ -191,6 +191,16 @@ R.pts = await call('pos-customer', { action: 'adjustPoints', adjustId: 'pts-welc
 R.ptsAgain = await call('pos-customer', { action: 'adjustPoints', adjustId: 'pts-welcome-1', customerId: R.fresh.customer.id, points: 50, note: 'Welcome', ...bell }, own.idToken); check('the same points again: not added twice', R.ptsAgain.ok && R.ptsAgain.again && R.ptsAgain.points === 50, R.ptsAgain);
 const audit = await listColl('auditLog'); check('audited', ['customer.create', 'customer.update', 'customer.consent', 'customer.merge', 'customer.export', 'customer.anonymise', 'customer.points', 'customer.accountPayment', 'customer.confirmAccountPay', 'customer.voidAccountPay', 'customer.takeOn'].every(a => audit.some(x => x.action === a)), audit.map(a => a.action));
 
+// a company that records an EFT only once the money is in the bank: an account EFT counts at once, nothing awaits
+{
+  await fetch(`${docs}/pos/retail/customers/${A.id}?updateMask.fieldPaths=accountBalanceCents`, { method: 'PATCH', headers: H, body: JSON.stringify({ fields: { accountBalanceCents: { integerValue: '5000' } } }) });   // owes R 50 again
+  const before = await getDoc('pos/retail/customers/' + A.id);
+  await put('pos/retail/settings/BF', { ...(await getDoc('pos/retail/settings/BF')), payments: { bankReceived: true } });
+  R.apNow = await call('pos-customer', apBody([{ method: 'eft', amountCents: 100, ref: 'NKOSI-NOW' }]));
+  const after = await getDoc('pos/retail/customers/' + A.id);
+  check('EFT counts on receipt: the account owes less at once, nothing awaiting', R.apNow.ok && R.apNow.payment.status !== 'awaiting' && R.apNow.payment.awaitingCents === 0 && after.accountBalanceCents === before.accountBalanceCents - 100 && (after.accountAwaitingCents || 0) === (before.accountAwaitingCents || 0), R.apNow.error || { before: before.accountBalanceCents, after: after.accountBalanceCents, pay: R.apNow.payment });
+}
+
 console.log(JSON.stringify({ fails, ...R, exp: undefined, hist: undefined, hist2: undefined }, null, 1));
 console.log(fails.length ? fails.length + ' FAILED' : 'customer-api: all passed');
 if (server) server.kill();
