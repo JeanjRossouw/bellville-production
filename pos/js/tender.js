@@ -11,7 +11,8 @@ export const payMethods = (dd, extra = []) => (dd.store.paymentMethods || ['cash
 // the proof field for a payment: the bank reference for EFT or QR (a card needs nothing typed: the machine's slip is the proof).
 // The last-4 box stays in the page, always hidden, so the screens that show and hide fields by method keep working.
 export const proofFields = (pre, method) => row(field('Reference (as on the bank statement)', pre + '-ref', { placeholder: method === 'qr' ? 'the QR reference' : 'the EFT reference' }), `<div hidden>${field('', pre + '-last4')}</div>`);
-export const proofNote = (method, cashOk) => method === 'eft' || method === 'qr' ? 'Recorded as awaiting the bank: a manager confirms it once it shows on the statement, and the order counts it paid from then.' : cashOk ? '' : 'Cash is taken at an open register.';
+export const bankReceived = (settings) => !!((settings || {}).payments || {}).bankReceived;
+export const proofNote = (method, cashOk, settings) => method === 'eft' || method === 'qr' ? bankReceived(settings) ? 'Counted as paid now: record it once the money is in the bank.' : 'Recorded as awaiting the bank: a manager confirms it once it shows on the statement, and the order counts it paid from then.' : cashOk ? '' : 'Cash is taken at an open register.';
 // a tender from the pay fields, checked the way the server checks it
 export function tenderFrom(wrap, pre, method, amount, cashOk) {
   const tender = { method, amountCents: amount, ref: val(wrap, pre + '-ref') };

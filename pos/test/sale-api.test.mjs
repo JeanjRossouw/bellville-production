@@ -165,6 +165,12 @@ check('a company that allows it: the sale goes through with a warning, still aud
 await put('pos/retail/settings/BF', settingsDoc());
 check('the level is where the sales left it', (await getDoc('pos/retail/stockLevels/BF-BELL_p_ch')).onHandQty === -3, await getDoc('pos/retail/stockLevels/BF-BELL_p_ch'));
 
+// a company that records an EFT only once the money is in the bank: it counts as paid at once, whatever the till sent
+await put('pos/retail/settings/BF', settingsDoc({ stock: { allowNegative: true }, payments: { bankReceived: true } }));
+R.eftNow = await call('pos-sale', sale({ ...chLine(1), tenders: [{ method: 'eft', amountCents: 899900, ref: 'EFT-NOW', status: 'awaiting' }] }), CTOKEN);
+check('EFT counts on receipt: the sale is paid, the payment row is paid', R.eftNow.ok && R.eftNow.sale.paidStatus === 'paid' && (await listColl('payments')).some(p => p.ref === 'EFT-NOW' && p.docType === 'sale' && p.status === 'paid'), R.eftNow.error || (R.eftNow.sale || {}).paidStatus);
+await put('pos/retail/settings/BF', settingsDoc());
+
 console.log(JSON.stringify({ fails, ...R }, null, 1).slice(0, 6000));
 console.log(fails.length ? fails.length + ' FAILED' : 'sale-api: all passed');
 if (server) server.kill();
